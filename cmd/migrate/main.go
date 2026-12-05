@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -82,7 +83,9 @@ func errorAttrs(err error) []any {
 	// 認証の失敗は ConnectError の中に PgError が入るので、SQLSTATE は両方で出すのだ。
 	if errors.As(err, &pgErr) {
 		attrs = append(attrs, "sqlstate", pgErr.Code)
-		if connectErr == nil {
+		// 文言は class 42（構文・定義の誤り）だけ出すのだ。
+		// ほかの class はユーザー名（28）や行の値（22・23）が入りうるのだ。
+		if strings.HasPrefix(pgErr.Code, "42") {
 			attrs = append(attrs, "error", pgErr.Message)
 		}
 	}

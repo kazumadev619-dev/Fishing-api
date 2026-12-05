@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -179,4 +180,15 @@ func TestBaseline_Downで空に戻る(t *testing.T) {
 		`SELECT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'goose_db_version')
 		      + (SELECT count(*) FROM pg_type WHERE typname = 'location_type')`).Scan(&objects))
 	assert.Zero(t, objects)
+}
+
+func TestErrorAttrs_行の値が入りうる文言は出さない(t *testing.T) {
+	url := startPostgres(t)
+	_, err := openDB(t, url).ExecContext(context.Background(), `SELECT 'user@example.com'::int`)
+	require.Error(t, err)
+
+	attrs := fmt.Sprint(errorAttrs(err))
+
+	assert.Contains(t, attrs, "22P02")
+	assert.NotContains(t, attrs, "user@example.com")
 }

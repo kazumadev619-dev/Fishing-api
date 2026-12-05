@@ -7,7 +7,7 @@
 ```
 db/
 ├── migrations/       # ← スキーマの正（goose。ADR 0007）
-├── queries/          # ← ここだけ手動編集する
+├── queries/          # ← 手動編集する
 │   ├── user.sql
 │   ├── favorite.sql
 │   └── verification_token.sql
@@ -30,6 +30,7 @@ db/
 - sqlc も `db/migrations/` を読むので、足したあとは `make sqlc-gen` を流す
 - 適用は `make migrate`（`go run ./cmd/migrate`、環境変数 `DATABASE_URL_DIRECT`）
 - Prisma の migration は止め、`schema.prisma` は `prisma db pull` で追従させる
+- 以前の `db/schema.sql` で作った手元の DB は、起点と形が違うので作り直す（そのまま `make migrate` を流すと失敗する）
 - 本番を goose の管理に移す手順は [`docs/goose-adopt-production.md`](../../docs/goose-adopt-production.md)。移し終えるまで、本番に `make migrate` を流さない
 
 ## sqlc クエリ記述ルール
