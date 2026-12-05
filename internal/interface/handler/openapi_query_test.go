@@ -27,6 +27,21 @@ func TestRegisterOpenAPI_DuplicateQueryKeys(t *testing.T) {
 			},
 		},
 		{
+			// ADR 0008: 空の type と units は既定値（current・metric）にする。
+			name: "weather の空の type と units",
+			url:  "/api/weather?lat=35.68&lon=139.69&type=&units=",
+			setup: func(w *MockWeatherUsecase, _ *MockTideUsecase) {
+				w.On("GetCurrent", mock.Anything, 35.68, 139.69, "metric").Return(&entity.WeatherData{}, false, nil)
+			},
+		},
+		{
+			name: "weather の先頭が空の重複キー",
+			url:  "/api/weather?lat=35.68&lon=139.69&type=&type=forecast&units=&units=imperial",
+			setup: func(w *MockWeatherUsecase, _ *MockTideUsecase) {
+				w.On("GetCurrent", mock.Anything, 35.68, 139.69, "metric").Return(&entity.WeatherData{}, false, nil)
+			},
+		},
+		{
 			name: "tide",
 			url: "/api/conditions/tide?prefectureCode=13&prefectureCode=x&portCode=2&portCode=-" +
 				"&date=2026-11-27&date=x&range=day&range=x",
