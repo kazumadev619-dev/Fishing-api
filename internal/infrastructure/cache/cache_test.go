@@ -15,7 +15,7 @@ func setupRedis(t *testing.T) *CacheClient {
 	t.Helper()
 	ctx := context.Background()
 
-	container, err := tcredis.Run(ctx, "redis:7-alpine")
+	container, err := tcredis.Run(ctx, "redis:8-alpine")
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		if err := container.Terminate(ctx); err != nil {

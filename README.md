@@ -11,7 +11,7 @@
 | フレームワーク | Gin v1.12 |
 | DB | PostgreSQL 17（Neon マネージドクラウド） |
 | DB アクセス | sqlc + pgx/v5（接続文字列に `sslmode=require` 必須） |
-| キャッシュ | Redis 7（k3s Pod + ClusterIP Service） |
+| キャッシュ | Redis 8（k3s Pod + ClusterIP Service） |
 | 認証 | 移行の最後の段までは Next（Auth.js）が持つ。Next から Go へは署名した短命の内部トークンで user.id を渡す（[ADR 0006](docs/adr/0006-incremental-migration-via-nextjs-bff.md)）。Go の JWT・登録・ログインは最後の段で作り直す |
 | デプロイ先 | Raspberry Pi 5 + k3s + Cloudflare Tunnel |
 | CI/CD | GitHub Actions → GHCR（linux/arm64）→ kubectl rolling deploy |
