@@ -116,7 +116,7 @@ func run() error {
 		Favorite: handler.NewFavoriteHandler(favoriteUC),
 	}
 
-	r := router.New(handlers, jwtManager)
+	r := router.New(handlers, jwtManager, cfg.InternalToken.Secret)
 
 	slog.Info("server starting", "port", cfg.Server.Port)
 	if err := r.Run(":" + cfg.Server.Port); err != nil {
