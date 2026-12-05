@@ -183,13 +183,13 @@ func TestRun_適用済みにしたDBには起点を当てない(t *testing.T) {
 // 起点の Down は全部の表を消すことになるので、失敗させる。版も表も変わらない。
 func TestBaseline_Downは失敗して版も表も変わらない(t *testing.T) {
 	ctx := context.Background()
-	url := startPostgres(t)
-	db := openDB(t, url)
-	code, logs := runMigrate(url)
-	require.Equal(t, 0, code, logs)
-
+	db := openDB(t, startPostgres(t))
 	provider, err := newProvider(db)
 	require.NoError(t, err)
+	// Down は最後の1本だけを戻すので、起点までだけを当てる
+	_, err = provider.UpTo(ctx, 1)
+	require.NoError(t, err)
+
 	_, err = provider.Down(ctx)
 
 	require.ErrorContains(t, err, "baseline migration cannot be rolled back")
