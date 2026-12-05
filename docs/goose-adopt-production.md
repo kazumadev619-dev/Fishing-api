@@ -20,20 +20,21 @@
 
 ```sh
 printf 'host: '; read -r PGHOST
+printf 'port (空なら 5432): '; read -r PGPORT
 printf 'user: '; read -r PGUSER
 printf 'database: '; read -r PGDATABASE
 printf 'password: '; read -rs PGPASSWORD; echo
 printf 'DATABASE_URL_DIRECT: '; read -rs DATABASE_URL_DIRECT; echo
 ```
 
-- 5つは同じ接続の値にする。host は direct（プールを通さない、Neon では `-pooler` の付かない）ホストにする。ポートが 5432 でなければ `PGPORT` も入れる。
+- 6つは同じ接続の値にする。host は direct（プールを通さない、Neon では `-pooler` の付かない）ホストにする。ポートが 5432 でなければ必ず入れる（空のままだと、エラーにならずに 5432 に繋ぐ）。
 - `PGPASSWORD` は URL エンコードする前の値を入れる。
 - `DATABASE_URL_DIRECT` は `sslmode=verify-full` の URL にする。Neon のコンソールがそのまま出す URL は `sslmode=require` なので、書き換える。`sslaccept` は付けない。
 
 入れたら、環境変数にして、本番に繋ぐための関数を作る。`psql` と `pg_dump` は接続の値を環境変数から読むので、引数に URL やパスワードを渡さない。
 
 ```sh
-export PGHOST PGUSER PGDATABASE PGPASSWORD DATABASE_URL_DIRECT
+export PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD DATABASE_URL_DIRECT
 pg() {
   docker run --rm \
     -e PGHOST -e PGPORT -e PGUSER -e PGDATABASE -e PGPASSWORD \
@@ -106,8 +107,20 @@ Job を流したあとは消さない。版 2 以降の適用の記録も失わ�
 1. Go の `db-migrate` の Job を流す。ログが `"msg":"migration succeeded","version":1` なら、起点は当て直されていない。
 2. Job が本番で動いたことを確かめてから、FishingConditionsApp の Prisma の `db-migrate` Job を外す（#27）。両方からスキーマを変えない。
 
-終わったら、値をシェルから消す。
+終わったら、下の「後片付け」をする。
 
-```sh
-unset PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD DATABASE_URL_DIRECT
-```
+## 後片付け（途中でやめたときも行う）
+
+コマンドが失敗したときや、途中でやめるときも、次の順で片付ける。
+
+1. (b) を流したあとでやめる場合は、先に「(b) の戻し方」を行う（`pg` と接続の値が要るので、値を消す前に行う）。Go の `db-migrate` の Job を流したあとは戻さない。(b) の SQL は1つのトランザクションなので、(b) が失敗しただけなら戻すものは無い。
+2. 起点の使い捨ての DB と dump を消し、値をシェルから消す。「そのコンテナは無い」というエラーが出ても、次の行に進んでよい。`pg_isready` を待つループが終わらないときは、Ctrl+C で止めてから行う。
+
+   ```sh
+   docker rm -f baseline-pg
+   rm -f /tmp/prod.sql /tmp/baseline.sql
+   unset PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD DATABASE_URL_DIRECT
+   ```
+
+   シェルを閉じても値は消える。値を入れたシェルを開いたままにしない。
+3. やめたあとに deploy を再開してよいのは、Go の `db-migrate` の Job を流す前で、版の表が無い（(b) を流していないか、戻した）ときである。やり直すときは (a) から行う。Job を流したあとに失敗した場合は、deploy を止めたまま原因を調べる。
