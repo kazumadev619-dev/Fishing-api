@@ -9,12 +9,13 @@
 - リポジトリのルートで実行する。
 - (a) を始めてから (c) が終わるまで、deploy を止める。FishingConditionsApp の deploy は Prisma の `db-migrate` Job を流すので、間に流れると (a) で比べた形が変わったり、両方からスキーマを変えたりする。(c) の Prisma の Job を外す変更が反映されるまで、Prisma の Job を流さない。
 - `DATABASE_URL_DIRECT` を、本番の direct（プールを通さない）接続の URL で環境変数に入れておく。値を画面やログに出さない。
-- 実行する前に、`DATABASE_URL_DIRECT` に `sslmode` があることを確かめる。`cmd/migrate` は localhost 以外への TLS 無しの接続（`sslmode` の指定なし、`disable`、`allow`、`prefer`）を拒む。次のコマンドは値を出さずに `OK` か `NG` だけを出す。Go の Job に渡す値でも同じことを確かめる。
+- 実行する前に、`DATABASE_URL_DIRECT` が `cmd/migrate` の判定を通ることを確かめる。localhost 以外に通るのは `sslmode=verify-full` だけで、指定なし、`disable`、`allow`、`prefer`、`require`、`verify-ca` は拒む。`sslaccept` は付けない。次のコマンドは接続せず、値も出さずに、`cmd/migrate` と同じ判定だけをする。Go の Job に渡す値でも同じことを確かめる。
 
-  ```bash
-  printenv DATABASE_URL_DIRECT | grep -qE '[?&]sslmode=(require|verify-ca|verify-full)(&|$)' && echo OK || echo NG
+  ```sh
+  go run ./cmd/migrate -check-url   # "msg":"connection string accepted" なら通る
   ```
 
+- `psql` と `pg_dump`（libpq）は、`verify-full` だと CA の指定が要る。`postgres:17` のイメージには公開の CA が入っていないので、下のコマンドは手元の CA の束を読み取り専用で渡す。`/etc/ssl/certs/ca-certificates.crt` は Debian と Ubuntu のパスで、ほかの OS では読み替える。
 - `psql` と `pg_dump` は、接続に失敗するとホスト名やユーザー名をエラーに出す。出力を共有したり、エージェントに読ませたりしない。
 - 下の `postgres:17` は、本番の PostgreSQL のメジャー版に合わせる（`pg_dump` はサーバーより古い版だと失敗する）。
 
@@ -27,7 +28,7 @@ DUMP='pg_dump --schema-only --no-owner --no-privileges --schema=public --exclude
 normalize() { grep -vE '^(\\(un)?restrict |--|SET |$)'; }
 
 # 本番（読むだけ）
-docker run --rm -e DATABASE_URL_DIRECT postgres:17 \
+docker run --rm -e DATABASE_URL_DIRECT -v /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro -e PGSSLROOTCERT=/ca.crt postgres:17 \
   sh -c "$DUMP \"\$DATABASE_URL_DIRECT\"" | normalize > /tmp/prod.sql
 
 # 起点
@@ -51,10 +52,10 @@ diff /tmp/baseline.sql /tmp/prod.sql && echo SAME
 [`goose-adopt-production.sql`](goose-adopt-production.sql) を流す。`goose_db_version` を作り、版 0 と版 1 の行を入れる。既存の表は変えない。何度流しても結果は変わらない。
 
 ```sh
-docker run --rm -i -e DATABASE_URL_DIRECT postgres:17 \
+docker run --rm -i -e DATABASE_URL_DIRECT -v /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro -e PGSSLROOTCERT=/ca.crt postgres:17 \
   sh -c 'psql -v ON_ERROR_STOP=1 "$DATABASE_URL_DIRECT"' < docs/goose-adopt-production.sql
 
-docker run --rm -e DATABASE_URL_DIRECT postgres:17 \
+docker run --rm -e DATABASE_URL_DIRECT -v /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro -e PGSSLROOTCERT=/ca.crt postgres:17 \
   sh -c 'psql "$DATABASE_URL_DIRECT" -c "SELECT version_id, is_applied FROM goose_db_version ORDER BY id"'
 ```
 
@@ -65,7 +66,7 @@ docker run --rm -e DATABASE_URL_DIRECT postgres:17 \
 Go の `db-migrate` の Job を**流す前**なら、版の表を消せば (b) の前に戻る。既存の表は変わらない。
 
 ```sh
-docker run --rm -e DATABASE_URL_DIRECT postgres:17 \
+docker run --rm -e DATABASE_URL_DIRECT -v /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro -e PGSSLROOTCERT=/ca.crt postgres:17 \
   sh -c 'psql -v ON_ERROR_STOP=1 "$DATABASE_URL_DIRECT" -c "DROP TABLE IF EXISTS goose_db_version"'
 ```
 

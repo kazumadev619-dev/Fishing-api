@@ -3,10 +3,16 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/x509"
 	"database/sql"
+	"encoding/pem"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -118,7 +124,7 @@ func TestRun_失敗は終了コード1で秘密の値を出さない(t *testing.
 	}{
 		{name: "DATABASE_URL_DIRECT が空", url: ""},
 		{name: "URL の形が壊れている", url: "postgres://dbuser:s3cretpw@db-host.invalid:port/db"},
-		{name: "接続できない", url: "postgres://dbuser:s3cretpw@db-host.invalid:5432/db?connect_timeout=1&sslmode=require"},
+		{name: "接続できない", url: "postgres://dbuser:s3cretpw@db-host.invalid:5432/db?connect_timeout=1&sslmode=verify-full"},
 	}
 
 	for _, tt := range tests {
@@ -292,6 +298,7 @@ func TestRun_ロック待ちの時間切れはログで分かる(t *testing.T) {
 
 func TestRequireTLS(t *testing.T) {
 	const remote = "postgres://u:p@db.invalid:5432/db"
+	rootCert := "&sslrootcert=" + writeCACert(t)
 	tests := []struct {
 		name    string
 		url     string
@@ -301,11 +308,19 @@ func TestRequireTLS(t *testing.T) {
 		{name: "disable", url: remote + "?sslmode=disable", wantErr: true},
 		{name: "allow", url: remote + "?sslmode=allow", wantErr: true},
 		{name: "prefer", url: remote + "?sslmode=prefer", wantErr: true},
-		{name: "require", url: remote + "?sslmode=require"},
+		{name: "require（証明書を検証しない）", url: remote + "?sslmode=require", wantErr: true},
+		{name: "ssl=true は require と同じ", url: remote + "?ssl=true", wantErr: true},
+		{name: "require と CA（verify-ca と同じ）", url: remote + "?sslmode=require" + rootCert, wantErr: true},
+		{name: "verify-ca（ホスト名を検証しない）", url: remote + "?sslmode=verify-ca" + rootCert, wantErr: true},
 		{name: "verify-full", url: remote + "?sslmode=verify-full"},
-		{name: "キーと値の形", url: "host=db.invalid user=u sslmode=disable", wantErr: true},
+		{name: "verify-full と CA", url: remote + "?sslmode=verify-full" + rootCert},
+		{name: "verify-full の IP アドレス", url: "postgres://u:p@192.0.2.1/db?sslmode=verify-full"},
+		{name: "verify-full の複数ホスト", url: "postgres://u:p@a.invalid,b.invalid/db?sslmode=verify-full"},
+		{name: "キーと値の形の verify-full", url: "host=db.invalid user=u sslmode=verify-full"},
+		{name: "キーと値の形の disable", url: "host=db.invalid user=u sslmode=disable", wantErr: true},
 		{name: "複数ホストに localhost 以外がある", url: "postgres://u:p@localhost,db.invalid/db?sslmode=disable", wantErr: true},
 		{name: "localhost", url: "postgres://u:p@localhost/db?sslmode=disable"},
+		{name: "localhost の require", url: "postgres://u:p@localhost/db?sslmode=require"},
 		{name: "127.0.0.1", url: "postgres://u:p@127.0.0.1/db"},
 		{name: "::1", url: "postgres://u:p@[::1]/db?sslmode=disable"},
 		{name: "unix ソケット", url: "host=/var/run/postgresql user=u"},
@@ -363,4 +378,44 @@ func TestAdoptSQL_版の表はgooseが作るものと同じ(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, versionTable(t, byGoose), versionTable(t, byDoc))
+}
+
+// writeCACert は使い捨ての CA 証明書を書き出し、そのパスを返すのだ。
+func writeCACert(t *testing.T) string {
+	t.Helper()
+	public, private, err := ed25519.GenerateKey(nil)
+	require.NoError(t, err)
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), IsCA: true, NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, public, private)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "root.crt")
+	require.NoError(t, os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
+	return path
+}
+
+func TestCheckURL_接続せずに判定だけをする(t *testing.T) {
+	tests := []struct {
+		name     string
+		url      string
+		wantCode int
+	}{
+		{name: "verify-full", url: "postgres://dbuser:s3cretpw@db-host.invalid/db?sslmode=verify-full", wantCode: 0},
+		{name: "require", url: "postgres://dbuser:s3cretpw@db-host.invalid/db?sslmode=require", wantCode: 1},
+		{name: "URL が空", url: "", wantCode: 1},
+		{name: "URL の形が壊れている", url: "postgres://dbuser:s3cretpw@db-host.invalid:port/db", wantCode: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			getenv := func(string) string { return tt.url }
+
+			code := checkURL(getenv, slog.New(slog.NewJSONHandler(&logs, nil)))
+
+			assert.Equal(t, tt.wantCode, code, logs.String())
+			for _, secret := range []string{"s3cretpw", "dbuser", "db-host"} {
+				assert.NotContains(t, logs.String(), secret)
+			}
+		})
+	}
 }
