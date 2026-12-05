@@ -1,4 +1,4 @@
-.PHONY: run build test test-short cover lint sqlc-gen openapi-gen redis-up redis-down
+.PHONY: run build test test-short cover lint sqlc-gen openapi-gen redis-up redis-down migrate
 
 run:
 	go run ./cmd/server
@@ -37,4 +37,4 @@ redis-down:
 	docker-compose down
 
 migrate:
-	psql $$DATABASE_URL -f db/schema.sql
+	go run ./cmd/migrate

@@ -36,6 +36,13 @@ ADR 0004（sqlc + pgx）は「Go からどう DB を読み書きするか」の�
 
 - `db/schema.sql` は、本番（Prisma の migration）に合わせるときだけ手で直す。`Fishing-database` からの同期は無い。
 
+### 追記（2026-12-05、#27）
+
+- 起点は `db/migrations/00001_baseline.sql`。`sqlc.yaml` の `schema` は `db/migrations/` を読み、`db/schema.sql` は消した。上の「Phase 4 までの扱い」はこれで終わる。
+- 起点は `prisma migrate diff` ではなく、Prisma の migration を順に当てた PostgreSQL 17 の `pg_dump` から作った。
+- `cmd/migrate` は `DATABASE_URL_DIRECT` だけを読み、`goose.Up` を呼ぶ。`goose.Up` はロックを取らないので、migration の Job は同時に2つ流さない。
+- 本番で起点を適用済みにする手順は [`docs/goose-adopt-production.md`](../goose-adopt-production.md)。
+
 ## Positive Consequences
 
 - 最後に Next から DB を外したとき、スキーマの持ち主が残らない問題を避けられる。

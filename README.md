@@ -55,7 +55,7 @@ usecase/           ビジネスロジック
 infrastructure/    DB・外部API実装
 interface/         HTTPハンドラー・ミドルウェア・OpenAPI生成コード
 pkg/               JWT・バリデーター
-db/                sqlc スキーマ・クエリ
+db/                goose の migration・sqlc クエリ・生成コード
 k8s/               Kubernetes マニフェスト
 ```
 
@@ -109,6 +109,7 @@ make run         # 開発サーバー起動（:8080）
 make test        # 全テスト実行
 make lint        # Lint チェック
 make sqlc-gen    # sqlc コード再生成
+make migrate     # DB に migration を適用（DATABASE_URL_DIRECT）
 make openapi-gen # OpenAPI 仕様（api/openapi.yaml）から Go コード再生成
 make docker-up   # DB・Redis 起動
 make docker-down # DB・Redis 停止
