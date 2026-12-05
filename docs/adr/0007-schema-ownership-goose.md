@@ -36,6 +36,17 @@ ADR 0004（sqlc + pgx）は「Go からどう DB を読み書きするか」の�
 
 - `db/schema.sql` は、本番（Prisma の migration）に合わせるときだけ手で直す。`Fishing-database` からの同期は無い。
 
+### 追記（2026-12-05、#27）
+
+- 起点は `db/migrations/00001_baseline.sql`。`sqlc.yaml` の `schema` は `db/migrations/` を読み、`db/schema.sql` は消した。上の「Phase 4 までの扱い」はこれで終わる。
+- 起点は `prisma migrate diff` ではなく、Prisma の migration を順に当てた PostgreSQL 17 の `pg_dump` から作った。
+- `cmd/migrate` は `DATABASE_URL_DIRECT` だけを読み、`goose.NewProvider` の `Up` を呼ぶ。PostgreSQL の session の advisory lock を取るので、同時に流れても順番に実行される。localhost 以外への接続は `sslmode=verify-full` だけを通す。`sslaccept` は付けない（[決定](https://github.com/kazumadev619-dev/Fishing-api/issues/27#issuecomment-7437750109)）。
+- 本番で起点を適用済みにする手順は [`docs/goose-adopt-production.md`](../goose-adopt-production.md)。
+
+#### Down の運用
+
+起点の Down は失敗させる（`RAISE EXCEPTION`。版も表も変わらない）。2本目以降の migration は Down を書き、CI で up→down→up の往復を確かめる（方針。CI のジョブはまだ無い）。本番では Down を使わず、新しい migration を足して前に進めて直す。本番に migration を当てる前に、Neon のブランチを切る。
+
 ## Positive Consequences
 
 - 最後に Next から DB を外したとき、スキーマの持ち主が残らない問題を避けられる。
