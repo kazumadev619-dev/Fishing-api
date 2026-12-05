@@ -56,7 +56,6 @@ infrastructure/    DB・外部API実装
 interface/         HTTPハンドラー・ミドルウェア・OpenAPI生成コード
 pkg/               JWT・バリデーター
 db/                sqlc スキーマ・クエリ
-k8s/               Kubernetes マニフェスト
 ```
 
 ## デプロイ構成
@@ -135,4 +134,4 @@ make build       # バイナリビルド（./bin/server）
 - [Phase 1: 基盤構築](docs/superpowers/plans/2026-04-07-go-backend-phase1-foundation.md)
 - [Phase 2: 認証](docs/superpowers/plans/2026-04-07-go-backend-phase2-auth.md)
 - [Phase 3: コアAPI](docs/superpowers/plans/2026-04-07-go-backend-phase3-core-apis.md)
-- [Phase 4: デプロイ](docs/superpowers/plans/2026-04-07-go-backend-phase4-deployment.md)
+- [Phase 4: デプロイの決定（ADR 0009）](docs/adr/0009-phase4-deployment-and-internal-token.md)（Kubernetes のマニフェストは fishing-infra に置く。`docs/superpowers/plans/` の Phase 4 の計画は古い）

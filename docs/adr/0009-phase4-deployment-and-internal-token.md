@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-05（2026-11-28 と 2026-12-05 の決定をまとめて記録）
 - Deciders: kazumadev619-dev
-- Amends: [ADR 0006](0006-incremental-migration-via-nextjs-bff.md)（内部トークンと中継の詳細）、[ADR 0007](0007-schema-ownership-goose.md)（db-migrate Job の流し方）
+- Amends: [ADR 0004](0004-db-access-sqlc-pgx.md)（migrate と Go 用の接続文字列の `sslmode`）、[ADR 0006](0006-incremental-migration-via-nextjs-bff.md)（内部トークンと中継の詳細）、[ADR 0007](0007-schema-ownership-goose.md)（db-migrate Job の流し方）
 
 ## Context and Problem Statement
 
@@ -26,13 +26,13 @@
 
 ### マニフェストとデプロイ
 
-- Deployment、Service、NetworkPolicy、Secret（SOPS）、Job のひな形は fishing-infra に置き、Pi で手で適用する。
+- Deployment、Service、NetworkPolicy、Secret（SOPS）、`suspend: true` の CronJob のひな形は fishing-infra に置き、Pi で手で適用する。
 - Fishing-api の CI（`deploy.yml`）は、イメージの build と GHCR への push、db-migrate の Job の実行、`kubectl set image`、`rollout status`、失敗したときの `rollout undo` を行う。kustomize の描画と apply はしない。
 - GHCR のイメージの取得方法は Next と同じにする。
 - イメージは distroless で、サーバーと migrate の2つのバイナリを入れる。
 - Service は ClusterIP で、Ingress は作らない。Next はクラスタの中から呼ぶ。
 - NetworkPolicy で、`fishing-api` への通信を Next の Pod だけに絞る。
-- probe は依存先を見ない `/health` だけに向ける。定期的な `SELECT 1` は Neon の autosuspend を止めるためである。
+- probe は依存先を見ない `/health` だけに向ける。定期的に `SELECT 1` を打つと、Neon の autosuspend が働かなくなるためである。
 - Deployment に `terminationGracePeriodSeconds: 30` と `lifecycle.preStop.sleep.seconds: 5` を明示する。Go の停止期限は20秒である。
 - CI 用の ServiceAccount は Next の `ci-deployer` と分け、Fishing-api 用に作る。
 
@@ -64,13 +64,14 @@
 ### 中継の失敗と戻し方
 
 - Go に繋がらないときは502（`NETWORK_ERROR`）、期限切れは504（`TIMEOUT`）を固定の文言で返す。
-- Next がそのまま返すのは、OpenAPI に書いたステータスだけにする。401・403・404などそれ以外は502に変える。内部トークンの誤りによる401もこれに含む。
+- Next がそのまま返すのは、401以外の、OpenAPI に書いたステータスだけにする。
+- 401は OpenAPI に書いてあるが、内部トークンの誤りなので502に変える。403・404など、OpenAPI に無いステータスも502に変える。
 - 自動で Next の実装には戻さない。戻すときはルートごとのフラグを使う。
 
 ### 最初のデプロイ
 
 - Fishing-api の CI のテストのジョブは、`deploy.yml` より先に入れる。
-- `deploy.yml` のマージが最初のデプロイになる。最初は `workflow_dispatch` だけで入れる。goose を本番に適用済みとして記録する手順(a)(b)、Secret の登録、fishing-infra の適用を終え、手で1回成功させてから push でも動かす。
+- `deploy.yml` のマージが最初のデプロイになる。最初は `workflow_dispatch` だけで入れる。goose の手順(a)(b)、Secret の登録、fishing-infra の適用を終え、手で1回成功させてから push でも動かす。手順(a)(b)は、[PR #64](https://github.com/kazumadev619-dev/Fishing-api/pull/64)（未マージ）で追加する `docs/goose-adopt-production.md` の「(a) 本番のスキーマと起点を比べる」と「(b) 版 0 と版 1 を適用済みにする」である。
 - 内部トークンが無いルート（`/api/auth/*`、`/api/locations/search`）を守るのは NetworkPolicy だけである。最初のデプロイで、Next 以外から届かないことを確かめる。
 - Deployment を Pi で手で適用し直すとイメージが巻き戻る。ファイルには実在しないタグを書き（`latest` は push しない）、適用のスクリプトで今のイメージを読んで差し替える。
 
@@ -89,6 +90,7 @@
 ## Links
 
 - 決定の元: [issue #27](https://github.com/kazumadev619-dev/Fishing-api/issues/27) の本文とコメント（[2026-12-05 の決定](https://github.com/kazumadev619-dev/Fishing-api/issues/27#issuecomment-7437750109)）
-- 関連: [ADR 0006](0006-incremental-migration-via-nextjs-bff.md)、[ADR 0007](0007-schema-ownership-goose.md)、[ADR 0008](0008-openapi-spec-source-of-truth.md)
+- 関連: [ADR 0004](0004-db-access-sqlc-pgx.md)、[ADR 0006](0006-incremental-migration-via-nextjs-bff.md)、[ADR 0007](0007-schema-ownership-goose.md)、[ADR 0008](0008-openapi-spec-source-of-truth.md)
+- Fishing-api: [#62](https://github.com/kazumadev619-dev/Fishing-api/pull/62)（内部トークンの検証）、[#64](https://github.com/kazumadev619-dev/Fishing-api/pull/64)（goose への移行）
 - fishing-infra: [#8](https://github.com/kazumadev619-dev/fishing-infra/issues/8)（マニフェストと適用手順）、[#9](https://github.com/kazumadev619-dev/fishing-infra/issues/9)（CI 用の権限）
 - FishingConditionsApp: [#536](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/536)（内部トークン）、[#537](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/537)（中継化）、[#538](https://github.com/kazumadev619-dev/FishingConditionsApp/issues/538)（Prisma の migration を止める）
