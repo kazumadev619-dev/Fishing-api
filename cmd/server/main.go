@@ -123,7 +123,7 @@ func run() error {
 		Favorite: handler.NewFavoriteHandler(favoriteUC),
 	}
 
-	r := router.New(handlers, jwtManager)
+	r := router.New(handlers, jwtManager, cfg.InternalToken.Secret)
 
 	srv := newServer(":"+cfg.Server.Port, r)
 	var lc net.ListenConfig

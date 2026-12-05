@@ -16,6 +16,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 	"github.com/kazumadev619-dev/fishing-api/internal/domain/entity"
+	"github.com/kazumadev619-dev/fishing-api/internal/interface/middleware"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -105,7 +106,20 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 		setupWeather  func(m *MockWeatherUsecase)
 		setupTide     func(m *MockTideUsecase)
 		wantStatus    int
+		noToken       bool // 内部トークンのミドルウェアを通し、ヘッダー無しで呼ぶ
 	}{
+		{
+			name:       "weather 401",
+			url:        "/api/weather?lat=35.68&lon=139.69",
+			noToken:    true,
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "tide 401",
+			url:        "/api/conditions/tide?prefectureCode=13&portCode=2",
+			noToken:    true,
+			wantStatus: http.StatusUnauthorized,
+		},
 		{
 			name:          "weather current 200",
 			url:           "/api/weather?lat=35.68&lon=139.69",
@@ -264,7 +278,11 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			}
 
 			r := gin.New()
-			RegisterOpenAPI(r, NewWeatherHandler(mw, tt.apiConfigured), NewTideHandler(mt))
+			var routes gin.IRouter = r
+			if tt.noToken {
+				routes = r.Group("", middleware.InternalToken("test-internal-token-secret-32byte"))
+			}
+			RegisterOpenAPI(routes, NewWeatherHandler(mw, tt.apiConfigured), NewTideHandler(mt))
 
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, tt.url, nil)
 			w := httptest.NewRecorder()

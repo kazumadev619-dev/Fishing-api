@@ -12,6 +12,8 @@ type Config struct {
 	JWT      JWTConfig
 	External ExternalConfig
 	Email    EmailConfig
+
+	InternalToken InternalTokenConfig
 }
 
 type ServerConfig struct {
@@ -31,6 +33,14 @@ type JWTConfig struct {
 	AccessSecret  string
 	RefreshSecret string
 }
+
+// InternalTokenConfig は Next から Go を呼ぶための内部トークンの設定（ADR 0006）。
+type InternalTokenConfig struct {
+	Secret string
+}
+
+// HS256 の鍵は出力長（32 バイト）以上にする（RFC 7518 3.2）。
+const minInternalTokenSecretBytes = 32
 
 type ExternalConfig struct {
 	OpenWeatherAPIKey string
@@ -66,6 +76,9 @@ func Load() (*Config, error) {
 			ResendAPIKey: os.Getenv("RESEND_API_KEY"),
 			FromAddress:  getEnv("EMAIL_FROM", "noreply@fishing-app.com"),
 		},
+		InternalToken: InternalTokenConfig{
+			Secret: os.Getenv("INTERNAL_TOKEN_SECRET"),
+		},
 	}
 
 	if err := cfg.validate(); err != nil {
@@ -82,11 +95,15 @@ func (c *Config) validate() error {
 		{"DATABASE_URL", c.Database.URL},
 		{"JWT_ACCESS_SECRET", c.JWT.AccessSecret},
 		{"JWT_REFRESH_SECRET", c.JWT.RefreshSecret},
+		{"INTERNAL_TOKEN_SECRET", c.InternalToken.Secret},
 	}
 	for _, r := range required {
 		if r.val == "" {
 			return fmt.Errorf("required environment variable not set: %s", r.key)
 		}
+	}
+	if len(c.InternalToken.Secret) < minInternalTokenSecretBytes {
+		return fmt.Errorf("INTERNAL_TOKEN_SECRET must be at least %d bytes", minInternalTokenSecretBytes)
 	}
 	return nil
 }

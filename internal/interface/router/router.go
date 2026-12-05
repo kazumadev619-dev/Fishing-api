@@ -15,13 +15,15 @@ type Handlers struct {
 	Favorite *handler.FavoriteHandler
 }
 
-func New(handlers *Handlers, jwtManager *jwtutil.Manager) *gin.Engine {
+func New(handlers *Handlers, jwtManager *jwtutil.Manager, internalTokenSecret string) *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Logger())
 	r.Use(gin.Recovery())
 
 	r.GET("/health", handler.HealthCheck)
-	handler.RegisterOpenAPI(r, handlers.Weather, handlers.Tide)
+	// weather と tide は Next が中継するルート。内部トークンはクエリの検証より先に確かめる。
+	relay := r.Group("", middleware.InternalToken(internalTokenSecret))
+	handler.RegisterOpenAPI(relay, handlers.Weather, handlers.Tide)
 
 	api := r.Group("/api")
 	{
