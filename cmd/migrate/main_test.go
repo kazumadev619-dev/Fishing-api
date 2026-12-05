@@ -13,7 +13,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/kazumadev619-dev/fishing-api/db/migrations"
-	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -58,6 +58,10 @@ func openDB(t *testing.T, url string) *sql.DB {
 
 // runMigrate は run を実行し、終了コードとログを返すのだ。
 func runMigrate(url string) (int, string) {
+	return runMigrateContext(context.Background(), url)
+}
+
+func runMigrateContext(ctx context.Context, url string) (int, string) {
 	var logs bytes.Buffer
 	getenv := func(key string) string {
 		if key == "DATABASE_URL_DIRECT" {
@@ -65,7 +69,7 @@ func runMigrate(url string) (int, string) {
 		}
 		return ""
 	}
-	code := run(context.Background(), getenv, slog.New(slog.NewJSONHandler(&logs, nil)))
+	code := run(ctx, getenv, slog.New(slog.NewJSONHandler(&logs, nil)))
 	return code, logs.String()
 }
 
@@ -138,6 +142,8 @@ func TestRun_migrationの失敗はSQLSTATEを出す(t *testing.T) {
 
 	assert.Equal(t, 1, code)
 	assert.Contains(t, logs, `"sqlstate":"42P07"`)
+	// 手順書に書いた「版 0 だけが残る」を確かめる
+	assert.Equal(t, []int64{0}, versionRows(t, openDB(t, url)))
 }
 
 // 本番と同じく、表はあるが goose の記録が無い DB に手順の SQL を流すと、起点を当て直さない。
@@ -173,7 +179,10 @@ func TestBaseline_Downで空に戻る(t *testing.T) {
 	code, logs := runMigrate(url)
 	require.Equal(t, 0, code, logs)
 
-	require.NoError(t, goose.DownContext(context.Background(), db, "."))
+	provider, err := newProvider(db)
+	require.NoError(t, err)
+	_, err = provider.Down(context.Background())
+	require.NoError(t, err)
 
 	var objects int
 	require.NoError(t, db.QueryRowContext(context.Background(),
@@ -191,4 +200,73 @@ func TestErrorAttrs_行の値が入りうる文言は出さない(t *testing.T) 
 
 	assert.Contains(t, attrs, "22P02")
 	assert.NotContains(t, attrs, "user@example.com")
+}
+
+func TestRun_ほかがロックを持つ間は当てない(t *testing.T) {
+	ctx := context.Background()
+	url := startPostgres(t)
+	db := openDB(t, url)
+	holder, err := db.Conn(ctx)
+	require.NoError(t, err)
+	defer holder.Close()
+	_, err = holder.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, lock.DefaultLockID)
+	require.NoError(t, err)
+
+	waiting, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	code, logs := runMigrateContext(waiting, url)
+
+	assert.Equal(t, 1, code, logs)
+	var applied bool
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT to_regclass('users') IS NOT NULL`).Scan(&applied))
+	assert.False(t, applied)
+
+	_, err = holder.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, lock.DefaultLockID)
+	require.NoError(t, err)
+	code, logs = runMigrate(url)
+	assert.Equal(t, 0, code, logs)
+}
+
+func TestRun_同時に2つ流しても両方成功する(t *testing.T) {
+	url := startPostgres(t)
+
+	results := make(chan string, 2)
+	for range 2 {
+		go func() {
+			code, logs := runMigrate(url)
+			results <- fmt.Sprintf("%d %s", code, logs)
+		}()
+	}
+
+	for range 2 {
+		assert.Regexp(t, `^0 `, <-results)
+	}
+	assert.Equal(t, []int64{0, 1}, versionRows(t, openDB(t, url)))
+}
+
+// versionTable は goose_db_version の列の定義を文字列で返すのだ。
+func versionTable(t *testing.T, db *sql.DB) string {
+	t.Helper()
+	var def string
+	require.NoError(t, db.QueryRowContext(context.Background(),
+		`SELECT string_agg(concat_ws(' ', column_name, data_type, is_nullable, column_default, identity_generation),
+		        ', ' ORDER BY ordinal_position)
+		 FROM information_schema.columns WHERE table_name = 'goose_db_version'`).Scan(&def))
+	return def
+}
+
+func TestAdoptSQL_版の表はgooseが作るものと同じ(t *testing.T) {
+	byGoose := openDB(t, startPostgres(t))
+	provider, err := newProvider(byGoose)
+	require.NoError(t, err)
+	_, err = provider.Up(context.Background())
+	require.NoError(t, err)
+
+	byDoc := openDB(t, startPostgres(t))
+	adopt, err := os.ReadFile("../../docs/goose-adopt-production.sql")
+	require.NoError(t, err)
+	_, err = byDoc.ExecContext(context.Background(), string(adopt))
+	require.NoError(t, err)
+
+	assert.Equal(t, versionTable(t, byGoose), versionTable(t, byDoc))
 }

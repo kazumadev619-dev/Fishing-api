@@ -14,6 +14,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/kazumadev619-dev/fishing-api/db/migrations"
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 )
 
 func main() {
@@ -50,20 +51,33 @@ func migrate(ctx context.Context, url string) (int64, error) {
 		return 0, fmt.Errorf("connecting to database: %w", err)
 	}
 
-	goose.SetBaseFS(migrations.FS)
-	goose.SetLogger(goose.NopLogger())
-	if err := goose.SetDialect("postgres"); err != nil {
-		return 0, fmt.Errorf("setting dialect: %w", err)
+	provider, err := newProvider(db)
+	if err != nil {
+		return 0, err
 	}
-	if err := goose.UpContext(ctx, db, "."); err != nil {
+	if _, err := provider.Up(ctx); err != nil {
 		return 0, fmt.Errorf("applying migrations: %w", err)
 	}
 
-	version, err := goose.GetDBVersionContext(ctx, db)
+	version, err := provider.GetDBVersion(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("reading version: %w", err)
 	}
 	return version, nil
+}
+
+// newProvider は埋め込んだ migration を当てる goose の Provider を作るのだ。
+// advisory lock を取るので、同時に2つ流しても順番に実行されるのだ。
+func newProvider(db *sql.DB) (*goose.Provider, error) {
+	locker, err := lock.NewPostgresSessionLocker()
+	if err != nil {
+		return nil, fmt.Errorf("creating session locker: %w", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS, goose.WithSessionLocker(locker))
+	if err != nil {
+		return nil, fmt.Errorf("creating goose provider: %w", err)
+	}
+	return provider, nil
 }
 
 // errorAttrs はログに出してよい項目だけを取り出すのだ。

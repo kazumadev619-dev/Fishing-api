@@ -7,6 +7,7 @@
 前提:
 
 - リポジトリのルートで実行する。
+- (a) を始めてから (b) が終わるまで、deploy を止める。FishingConditionsApp の deploy は Prisma の `db-migrate` Job を流すので、間に流れると (a) で比べた形が変わる。
 - `DATABASE_URL_DIRECT` を、本番の direct（プールを通さない）接続の URL で環境変数に入れておく。値を画面やログに出さない。
 - `psql` と `pg_dump` は、接続に失敗するとホスト名やユーザー名をエラーに出す。出力を共有したり、エージェントに読ませたりしない。
 - 下の `postgres:17` は、本番の PostgreSQL のメジャー版に合わせる（`pg_dump` はサーバーより古い版だと失敗する）。
@@ -52,6 +53,17 @@ docker run --rm -e DATABASE_URL_DIRECT postgres:17 \
 ```
 
 版 0 と版 1 が `t` で並べば終わり。
+
+### (b) の戻し方
+
+Go の `db-migrate` の Job を**流す前**なら、版の表を消せば (b) の前に戻る。既存の表は変わらない。
+
+```sh
+docker run --rm -e DATABASE_URL_DIRECT postgres:17 \
+  sh -c 'psql -v ON_ERROR_STOP=1 "$DATABASE_URL_DIRECT" -c "DROP TABLE goose_db_version"'
+```
+
+Job を流したあとは消さない。版 2 以降の適用の記録も失われる。
 
 ## (c) そのあと
 

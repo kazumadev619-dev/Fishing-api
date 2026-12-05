@@ -40,7 +40,7 @@ ADR 0004（sqlc + pgx）は「Go からどう DB を読み書きするか」の�
 
 - 起点は `db/migrations/00001_baseline.sql`。`sqlc.yaml` の `schema` は `db/migrations/` を読み、`db/schema.sql` は消した。上の「Phase 4 までの扱い」はこれで終わる。
 - 起点は `prisma migrate diff` ではなく、Prisma の migration を順に当てた PostgreSQL 17 の `pg_dump` から作った。
-- `cmd/migrate` は `DATABASE_URL_DIRECT` だけを読み、`goose.Up` を呼ぶ。`goose.Up` はロックを取らないので、migration の Job は同時に2つ流さない。
+- `cmd/migrate` は `DATABASE_URL_DIRECT` だけを読み、`goose.NewProvider` の `Up` を呼ぶ。PostgreSQL の session の advisory lock を取るので、同時に流れても順番に実行される。
 - 本番で起点を適用済みにする手順は [`docs/goose-adopt-production.md`](../goose-adopt-production.md)。
 
 ## Positive Consequences
