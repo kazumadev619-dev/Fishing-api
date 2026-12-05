@@ -43,6 +43,12 @@
 - そのため `GinServerOptions.ErrorHandler` にルート（`c.FullPath()`）ごとのフォールバック関数を渡し、段 2 と同じ順序・検証ロジック・文言で応答する。
 - 生成コードと仕様の食い違いは CI（`make openapi-gen && git diff --exit-code`）で検知し、実応答と仕様の整合は `kin-openapi`（`openapi3filter.ValidateResponse`）を使ったテストで検証する。
 
+### 空の `type` と `units`（`/api/weather`）
+
+2026-12-05 オーナー決定。空の `type=` と `units=` は、指定なしと同じく既定値（`current`・`metric`）で処理して 200 を返す。Next に合わせた挙動で、段2の 400 には戻さない。
+
+`type=&type=forecast` のようにキーが重複して先頭が空の場合も同じ扱いにする。重複したキーは先頭の値を使うため、後ろの `forecast` は使わず `current` になる。
+
 ### Next への渡し方
 
 - Next（FishingConditionsApp）は `Fishing-api` の特定コミットに固定して `api/openapi.yaml` を取得し、`openapi-typescript` で TypeScript の型を生成する（FishingConditionsApp 側の実装は別 issue）。

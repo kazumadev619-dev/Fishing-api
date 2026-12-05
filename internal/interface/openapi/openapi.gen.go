@@ -26,6 +26,7 @@ const (
 	RATELIMITED      ErrorCode = "RATE_LIMITED"
 	SERVERERROR      ErrorCode = "SERVER_ERROR"
 	TIMEOUT          ErrorCode = "TIMEOUT"
+	UNAUTHORIZED     ErrorCode = "UNAUTHORIZED"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
@@ -48,6 +49,8 @@ func (e ErrorCode) Valid() bool {
 	case SERVERERROR:
 		return true
 	case TIMEOUT:
+		return true
+	case UNAUTHORIZED:
 		return true
 	default:
 		return false
@@ -172,14 +175,16 @@ type Coordinates struct {
 	Lon float64 `json:"lon"`
 }
 
-// ErrorCode INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
+// ErrorCode UNAUTHORIZED は内部トークンが無いか不正（401）。
+// INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
 // TIMEOUT は 504、ほかの上流の失敗（RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）は 502。
 // API_NOT_CONFIGURED と DB_UNAVAILABLE は 503。
 type ErrorCode string
 
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
-	// Code INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
+	// Code UNAUTHORIZED は内部トークンが無いか不正（401）。
+	// INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
 	// TIMEOUT は 504、ほかの上流の失敗（RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）は 502。
 	// API_NOT_CONFIGURED と DB_UNAVAILABLE は 503。
 	Code *ErrorCode `json:"code,omitempty"`
@@ -190,7 +195,7 @@ type ErrorResponse struct {
 	// Retryable 502・504 だけに付く。同じ要求をもう一度送ってよいか
 	Retryable *bool `json:"retryable,omitempty"`
 
-	// Status HTTP のステータス。400 と 500 の一部と API_NOT_CONFIGURED だけに付く
+	// Status HTTP のステータス。400 と 401、500 の一部、API_NOT_CONFIGURED だけに付く
 	Status *int `json:"status,omitempty"`
 
 	// Success weather の 500・502・504 だけに付き、値は false
@@ -695,6 +700,20 @@ func (response GetTide400JSONResponse) VisitGetTideResponse(w http.ResponseWrite
 	return err
 }
 
+type GetTide401JSONResponse ErrorResponse
+
+func (response GetTide401JSONResponse) VisitGetTideResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTide500JSONResponse ErrorResponse
 
 func (response GetTide500JSONResponse) VisitGetTideResponse(w http.ResponseWriter) error {
@@ -791,6 +810,20 @@ func (response GetWeather400JSONResponse) VisitGetWeatherResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWeather401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetWeather401JSONResponse) VisitGetWeatherResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
 }

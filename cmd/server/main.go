@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -66,7 +69,11 @@ func run() error {
 		return fmt.Errorf("loading config: %w", err)
 	}
 
-	ctx := context.Background()
+	// SIGTERM（k8s のロールアウト）か SIGINT で ctx を取り消す。
+	// 取り消したら通知を解除し、2 回目のシグナルではすぐ終了できるようにする。
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, stop)
 
 	pool, err := infradb.NewPool(ctx, cfg.Database.URL)
 	if err != nil {
@@ -116,11 +123,19 @@ func run() error {
 		Favorite: handler.NewFavoriteHandler(favoriteUC),
 	}
 
-	r := router.New(handlers, jwtManager)
+	r := router.New(handlers, jwtManager, cfg.InternalToken.Secret)
+
+	srv := newServer(":"+cfg.Server.Port, r)
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", srv.Addr)
+	if err != nil {
+		return fmt.Errorf("listening on %s: %w", srv.Addr, err)
+	}
 
 	slog.Info("server starting", "port", cfg.Server.Port)
-	if err := r.Run(":" + cfg.Server.Port); err != nil {
+	if err := serve(ctx, srv, ln, shutdownTimeout); err != nil {
 		return fmt.Errorf("running server: %w", err)
 	}
+	slog.Info("server stopped")
 	return nil
 }
