@@ -98,23 +98,30 @@ func versionRows(t *testing.T, db *sql.DB) []int64 {
 	return versions
 }
 
-func TestRun_空のDBを起点まで上げ2回目は何もしない(t *testing.T) {
+// allVersions は全部を当てた DB の版の並び（0 と埋め込んだ migration）を返すのだ。
+// 版を決め打ちしないので、migration を足してもテストは直さなくてよいのだ。
+func allVersions(t *testing.T, db *sql.DB) []int64 {
+	t.Helper()
+	provider, err := newProvider(db)
+	require.NoError(t, err)
+	versions := []int64{0}
+	for _, source := range provider.ListSources() {
+		versions = append(versions, source.Version)
+	}
+	return versions
+}
+
+func TestRun_空のDBを最新まで上げ2回目は何もしない(t *testing.T) {
 	url := startPostgres(t)
 	db := openDB(t, url)
 
 	code, logs := runMigrate(url)
 	require.Equal(t, 0, code, logs)
-	assert.Equal(t, []int64{0, 1}, versionRows(t, db))
-
-	var tables int
-	require.NoError(t, db.QueryRowContext(context.Background(),
-		`SELECT count(*) FROM information_schema.tables
-		 WHERE table_schema = 'public' AND table_name <> 'goose_db_version'`).Scan(&tables))
-	assert.Equal(t, 7, tables)
+	assert.Equal(t, allVersions(t, db), versionRows(t, db))
 
 	code, logs = runMigrate(url)
 	require.Equal(t, 0, code, logs)
-	assert.Equal(t, []int64{0, 1}, versionRows(t, db))
+	assert.Equal(t, allVersions(t, db), versionRows(t, db))
 }
 
 func TestRun_失敗は終了コード1で秘密の値を出さない(t *testing.T) {
@@ -177,7 +184,7 @@ func TestRun_適用済みにしたDBには起点を当てない(t *testing.T) {
 	code, logs := runMigrate(url)
 
 	require.Equal(t, 0, code, logs)
-	assert.Equal(t, []int64{0, 1}, versionRows(t, db))
+	assert.Equal(t, allVersions(t, db), versionRows(t, db))
 }
 
 // 起点の Down は全部の表を消すことになるので、失敗させる。版も表も変わらない。
@@ -277,7 +284,7 @@ func TestRun_同時に2つ流しても両方成功する(t *testing.T) {
 	for range 2 {
 		assert.Regexp(t, `^0 `, <-results)
 	}
-	assert.Equal(t, []int64{0, 1}, versionRows(t, db))
+	assert.Equal(t, allVersions(t, db), versionRows(t, db))
 }
 
 func TestRun_ロック待ちの時間切れはログで分かる(t *testing.T) {
