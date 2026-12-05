@@ -180,7 +180,9 @@ func TestRun_適用済みにしたDBには起点を当てない(t *testing.T) {
 	assert.Equal(t, []int64{0, 1}, versionRows(t, db))
 }
 
-func TestBaseline_Downで空に戻る(t *testing.T) {
+// 起点の Down は全部の表を消すことになるので、失敗させる。版も表も変わらない。
+func TestBaseline_Downは失敗して版も表も変わらない(t *testing.T) {
+	ctx := context.Background()
 	url := startPostgres(t)
 	db := openDB(t, url)
 	code, logs := runMigrate(url)
@@ -188,14 +190,16 @@ func TestBaseline_Downで空に戻る(t *testing.T) {
 
 	provider, err := newProvider(db)
 	require.NoError(t, err)
-	_, err = provider.Down(context.Background())
-	require.NoError(t, err)
+	_, err = provider.Down(ctx)
 
-	var objects int
-	require.NoError(t, db.QueryRowContext(context.Background(),
-		`SELECT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'goose_db_version')
-		      + (SELECT count(*) FROM pg_type WHERE typname = 'location_type')`).Scan(&objects))
-	assert.Zero(t, objects)
+	require.ErrorContains(t, err, "baseline migration cannot be rolled back")
+	assert.Equal(t, []int64{0, 1}, versionRows(t, db))
+	var tables, types int
+	require.NoError(t, db.QueryRowContext(ctx,
+		`SELECT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'goose_db_version'),
+		        (SELECT count(*) FROM pg_type WHERE typname = 'location_type')`).Scan(&tables, &types))
+	assert.Equal(t, 7, tables)
+	assert.Equal(t, 1, types)
 }
 
 func TestErrorAttrs_行の値が入りうる文言は出さない(t *testing.T) {

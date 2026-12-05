@@ -154,13 +154,12 @@ ALTER TABLE ONLY user_settings
     ADD CONSTRAINT user_settings_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 -- +goose Down
--- 全部の表と型を消す。データがすべて失われるので、本番では絶対に流さない。
--- 手元とテストの使い捨ての DB を空に戻すためだけにある。
-DROP TABLE user_settings;
-DROP TABLE user_favorites;
-DROP TABLE locations;
-DROP TABLE ports;
-DROP TABLE identities;
-DROP TABLE verification_tokens;
-DROP TABLE users;
-DROP TYPE location_type;
+-- 起点は戻さない。戻すと全部の表とデータが消えるので、必ず失敗させる（ADR 0007）。
+-- 手元の DB を空にしたいときは、DB を作り直す。
+-- +goose StatementBegin
+DO $$
+BEGIN
+    RAISE EXCEPTION 'baseline migration cannot be rolled back';
+END
+$$;
+-- +goose StatementEnd

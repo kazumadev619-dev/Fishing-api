@@ -27,6 +27,7 @@ db/
 スキーマの正は `db/migrations/`（goose の SQL、バイナリに埋め込み）。経緯は [ADR 0007](../../docs/adr/0007-schema-ownership-goose.md)。
 
 - スキーマを変えるときは migration を足す（`00002_<内容>.sql`、`-- +goose Up` と `-- +goose Down`）。適用済みの migration は書き換えない
+- Down の運用（起点は失敗させる、本番では使わない）は ADR 0007 の「Down の運用」に従う
 - sqlc も `db/migrations/` を読むので、足したあとは `make sqlc-gen` を流す
 - 適用は `make migrate`（`go run ./cmd/migrate`、環境変数 `DATABASE_URL_DIRECT`）
 - Prisma の migration は止め、`schema.prisma` は `prisma db pull` で追従させる
