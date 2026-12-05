@@ -8,16 +8,49 @@
 
 - リポジトリのルートで実行する。
 - (a) を始めてから (c) が終わるまで、deploy を止める。FishingConditionsApp の deploy は Prisma の `db-migrate` Job を流すので、間に流れると (a) で比べた形が変わったり、両方からスキーマを変えたりする。(c) の Prisma の Job を外す変更が反映されるまで、Prisma の Job を流さない。
-- `DATABASE_URL_DIRECT` を、本番の direct（プールを通さない）接続の URL で環境変数に入れておく。値を画面やログに出さない。
-- 実行する前に、`DATABASE_URL_DIRECT` が `cmd/migrate` の判定を通ることを確かめる。localhost 以外に通るのは `sslmode=verify-full` だけで、指定なし、`disable`、`allow`、`prefer`、`require`、`verify-ca` は拒む。`sslaccept` は付けない。次のコマンドは接続せず、値も出さずに、`cmd/migrate` と同じ判定だけをする。Go の Job に渡す値でも同じことを確かめる。
-
-  ```sh
-  go run ./cmd/migrate -check-url   # "msg":"connection string accepted" なら通る
-  ```
-
-- `psql` と `pg_dump`（libpq）は、`verify-full` だと CA の指定が要る。`postgres:17` のイメージには公開の CA が入っていないので、下のコマンドは手元の CA の束を読み取り専用で渡す。`/etc/ssl/certs/ca-certificates.crt` は Debian と Ubuntu のパスで、ほかの OS では読み替える。
+- 本番の接続の値は、下の「接続の値を入れる」の方法で入れる。値を画面、ログ、シェルの履歴、コマンドの引数に出さない。コマンドの引数は、同じマシンの `ps` から見える。
 - `psql` と `pg_dump` は、接続に失敗するとホスト名やユーザー名をエラーに出す。出力を共有したり、エージェントに読ませたりしない。
 - 下の `postgres:17` は、本番の PostgreSQL のメジャー版に合わせる（`pg_dump` はサーバーより古い版だと失敗する）。
+
+## 接続の値を入れる
+
+(a) から (c) まで、同じシェル（bash か zsh）を使う。
+
+`export PGPASSWORD=...` のように値を直接打つと履歴に残るので、`read` で入れる。**1行ずつ実行する。** まとめて貼ると、`read` が次の行を値として読む。
+
+```sh
+printf 'host: '; read -r PGHOST
+printf 'user: '; read -r PGUSER
+printf 'database: '; read -r PGDATABASE
+printf 'password: '; read -rs PGPASSWORD; echo
+printf 'DATABASE_URL_DIRECT: '; read -rs DATABASE_URL_DIRECT; echo
+```
+
+- 5つは同じ接続の値にする。host は direct（プールを通さない、Neon では `-pooler` の付かない）ホストにする。ポートが 5432 でなければ `PGPORT` も入れる。
+- `PGPASSWORD` は URL エンコードする前の値を入れる。
+- `DATABASE_URL_DIRECT` は `sslmode=verify-full` の URL にする。Neon のコンソールがそのまま出す URL は `sslmode=require` なので、書き換える。`sslaccept` は付けない。
+
+入れたら、環境変数にして、本番に繋ぐための関数を作る。`psql` と `pg_dump` は接続の値を環境変数から読むので、引数に URL やパスワードを渡さない。
+
+```sh
+export PGHOST PGUSER PGDATABASE PGPASSWORD DATABASE_URL_DIRECT
+pg() {
+  docker run --rm \
+    -e PGHOST -e PGPORT -e PGUSER -e PGDATABASE -e PGPASSWORD \
+    -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/ca.crt \
+    -v /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro \
+    -v "$PWD/docs:/docs:ro" \
+    postgres:17 "$@"
+}
+```
+
+次に、`DATABASE_URL_DIRECT` が `cmd/migrate` の判定を通ることを確かめる。localhost 以外に通るのは `sslmode=verify-full` だけで、指定なし、`disable`、`allow`、`prefer`、`require`、`verify-ca` は拒む。次のコマンドは接続せず、値も出さずに、`cmd/migrate` と同じ判定だけをする。Go の Job に渡す値でも同じことを確かめる。
+
+```sh
+go run ./cmd/migrate -check-url   # "msg":"connection string accepted" なら通る
+```
+
+このコマンドが見るのは接続文字列の設定だけである。サーバーの証明書を検証できるか（実行する環境のルート証明書の有無、Neon の証明書）とパスワードの正しさは確かめない。下の `pg` で繋がっても、Go のイメージのルート証明書は別なので、Job の側は Job を流すまで分からない（失敗すると `"stage":"connect"` が出る）。
 
 ## (a) 本番のスキーマと起点を比べる
 
@@ -28,8 +61,7 @@ DUMP='pg_dump --schema-only --no-owner --no-privileges --schema=public --exclude
 normalize() { grep -vE '^(\\(un)?restrict |--|SET |$)'; }
 
 # 本番（読むだけ）
-docker run --rm -e DATABASE_URL_DIRECT -v /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro -e PGSSLROOTCERT=/ca.crt postgres:17 \
-  sh -c "$DUMP \"\$DATABASE_URL_DIRECT\"" | normalize > /tmp/prod.sql
+pg sh -c "$DUMP" | normalize > /tmp/prod.sql
 
 # 起点
 docker run -d --rm --name baseline-pg -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17
@@ -52,11 +84,9 @@ diff /tmp/baseline.sql /tmp/prod.sql && echo SAME
 [`goose-adopt-production.sql`](goose-adopt-production.sql) を流す。`goose_db_version` を作り、版 0 と版 1 の行を入れる。既存の表は変えない。何度流しても結果は変わらない。
 
 ```sh
-docker run --rm -i -e DATABASE_URL_DIRECT -v /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro -e PGSSLROOTCERT=/ca.crt postgres:17 \
-  sh -c 'psql -v ON_ERROR_STOP=1 "$DATABASE_URL_DIRECT"' < docs/goose-adopt-production.sql
+pg psql -v ON_ERROR_STOP=1 -f /docs/goose-adopt-production.sql
 
-docker run --rm -e DATABASE_URL_DIRECT -v /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro -e PGSSLROOTCERT=/ca.crt postgres:17 \
-  sh -c 'psql "$DATABASE_URL_DIRECT" -c "SELECT version_id, is_applied FROM goose_db_version ORDER BY id"'
+pg psql -c 'SELECT version_id, is_applied FROM goose_db_version ORDER BY id'
 ```
 
 版 0 と版 1 が `t` で並べば終わり。
@@ -66,8 +96,7 @@ docker run --rm -e DATABASE_URL_DIRECT -v /etc/ssl/certs/ca-certificates.crt:/ca
 Go の `db-migrate` の Job を**流す前**なら、版の表を消せば (b) の前に戻る。既存の表は変わらない。
 
 ```sh
-docker run --rm -e DATABASE_URL_DIRECT -v /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro -e PGSSLROOTCERT=/ca.crt postgres:17 \
-  sh -c 'psql -v ON_ERROR_STOP=1 "$DATABASE_URL_DIRECT" -c "DROP TABLE IF EXISTS goose_db_version"'
+pg psql -v ON_ERROR_STOP=1 -c 'DROP TABLE IF EXISTS goose_db_version'
 ```
 
 Job を流したあとは消さない。版 2 以降の適用の記録も失われる。
@@ -76,3 +105,9 @@ Job を流したあとは消さない。版 2 以降の適用の記録も失わ�
 
 1. Go の `db-migrate` の Job を流す。ログが `"msg":"migration succeeded","version":1` なら、起点は当て直されていない。
 2. Job が本番で動いたことを確かめてから、FishingConditionsApp の Prisma の `db-migrate` Job を外す（#27）。両方からスキーマを変えない。
+
+終わったら、値をシェルから消す。
+
+```sh
+unset PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD DATABASE_URL_DIRECT
+```
