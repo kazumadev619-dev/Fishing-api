@@ -6,8 +6,8 @@
 
 ```
 db/
-├── schema.sql        # 本番に合わせるときだけ直す（ADR 0007）
-├── queries/          # ← ここだけ手動編集する
+├── migrations/       # ← スキーマの正（goose。ADR 0007）
+├── queries/          # ← 手動編集する
 │   ├── user.sql
 │   ├── favorite.sql
 │   └── verification_token.sql
@@ -24,10 +24,15 @@ db/
 
 ## スキーマ管理
 
-スキーマの正は [ADR 0007](../../docs/adr/0007-schema-ownership-goose.md) に従う。
+スキーマの正は `db/migrations/`（goose の SQL、バイナリに埋め込み）。経緯は [ADR 0007](../../docs/adr/0007-schema-ownership-goose.md)。
 
-- Phase 4 まで: 本番の形は FishingConditionsApp の `prisma/migrations` が決める。`db/schema.sql` は、本番に合わせるときだけ手で直す（同期の仕組みは無い）
-- Phase 4 以降: スキーマの正は Go 側の goose の migration（SQL ファイル、バイナリに埋め込み）。スキーマを変えるときは migration を足す。Prisma の migration は止め、`schema.prisma` は `prisma db pull` で追従させる
+- スキーマを変えるときは migration を足す（`00002_<内容>.sql`、`-- +goose Up` と `-- +goose Down`）。適用済みの migration は書き換えない
+- Down の運用（起点は失敗させる、本番では使わない）は ADR 0007 の「Down の運用」に従う
+- sqlc も `db/migrations/` を読むので、足したあとは `make sqlc-gen` を流す
+- 適用は `make migrate`（`go run ./cmd/migrate`、環境変数 `DATABASE_URL_DIRECT`）
+- Prisma の migration は止め、`schema.prisma` は `prisma db pull` で追従させる
+- 以前の `db/schema.sql` で作った手元の DB は、起点と形が違うので作り直す（そのまま `make migrate` を流すと失敗する）
+- 本番を goose の管理に移す手順は [`docs/goose-adopt-production.md`](../../docs/goose-adopt-production.md)。移し終えるまで、本番に `make migrate` を流さない
 
 ## sqlc クエリ記述ルール
 
