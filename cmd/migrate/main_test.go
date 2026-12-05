@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/kazumadev619-dev/fishing-api/db/migrations"
 	"github.com/pressly/goose/v3/lock"
@@ -117,7 +118,7 @@ func TestRun_失敗は終了コード1で秘密の値を出さない(t *testing.
 	}{
 		{name: "DATABASE_URL_DIRECT が空", url: ""},
 		{name: "URL の形が壊れている", url: "postgres://dbuser:s3cretpw@db-host.invalid:port/db"},
-		{name: "接続できない", url: "postgres://dbuser:s3cretpw@db-host.invalid:5432/db?connect_timeout=1"},
+		{name: "接続できない", url: "postgres://dbuser:s3cretpw@db-host.invalid:5432/db?connect_timeout=1&sslmode=require"},
 	}
 
 	for _, tt := range tests {
@@ -227,8 +228,21 @@ func TestRun_ほかがロックを持つ間は当てない(t *testing.T) {
 	assert.Equal(t, 0, code, logs)
 }
 
+// 版の表への INSERT を止めて、2つの実行が重なった状態を必ず作る。
+// ロックが無いと2つとも起点を当て、後の方が失敗する。
 func TestRun_同時に2つ流しても両方成功する(t *testing.T) {
+	ctx := context.Background()
 	url := startPostgres(t)
+	db := openDB(t, url)
+	adopt, err := os.ReadFile("../../docs/goose-adopt-production.sql")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, string(adopt)+"DELETE FROM goose_db_version WHERE version_id = 1;")
+	require.NoError(t, err)
+	holder, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = holder.Rollback() }()
+	_, err = holder.ExecContext(ctx, `LOCK TABLE goose_db_version IN EXCLUSIVE MODE`)
+	require.NoError(t, err)
 
 	results := make(chan string, 2)
 	for range 2 {
@@ -238,10 +252,90 @@ func TestRun_同時に2つ流しても両方成功する(t *testing.T) {
 		}()
 	}
 
+	// 片方が INSERT で止まり、もう片方も advisory lock か表のロックで待つまで待つ
+	require.Eventually(t, func() bool {
+		var blocked, waiting int
+		err := db.QueryRowContext(ctx,
+			`SELECT count(*) FILTER (WHERE wait_event_type = 'Lock'),
+			        count(*) FILTER (WHERE wait_event_type = 'Lock' OR query LIKE '%pg_try_advisory_lock%')
+			 FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()
+			   AND query NOT LIKE 'LOCK TABLE%'`).Scan(&blocked, &waiting)
+		return err == nil && blocked >= 1 && waiting >= 2
+	}, 20*time.Second, 50*time.Millisecond)
+	require.NoError(t, holder.Commit())
+
 	for range 2 {
 		assert.Regexp(t, `^0 `, <-results)
 	}
-	assert.Equal(t, []int64{0, 1}, versionRows(t, openDB(t, url)))
+	assert.Equal(t, []int64{0, 1}, versionRows(t, db))
+}
+
+func TestRun_ロック待ちの時間切れはログで分かる(t *testing.T) {
+	ctx := context.Background()
+	url := startPostgres(t)
+	holder, err := openDB(t, url).Conn(ctx)
+	require.NoError(t, err)
+	defer holder.Close()
+	_, err = holder.ExecContext(ctx, `SELECT pg_advisory_lock($1)`, lock.DefaultLockID)
+	require.NoError(t, err)
+
+	original := lockerOptions
+	t.Cleanup(func() { lockerOptions = original })
+	lockerOptions = []lock.SessionLockerOption{lock.WithLockTimeout(1, 1)}
+
+	code, logs := runMigrate(url)
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, logs, `"stage":"lock"`)
+	assert.Contains(t, logs, "timed out waiting for the advisory lock")
+}
+
+func TestRequireTLS(t *testing.T) {
+	const remote = "postgres://u:p@db.invalid:5432/db"
+	tests := []struct {
+		name    string
+		url     string
+		wantErr bool
+	}{
+		{name: "指定なし（prefer は平文に落ちる）", url: remote, wantErr: true},
+		{name: "disable", url: remote + "?sslmode=disable", wantErr: true},
+		{name: "allow", url: remote + "?sslmode=allow", wantErr: true},
+		{name: "prefer", url: remote + "?sslmode=prefer", wantErr: true},
+		{name: "require", url: remote + "?sslmode=require"},
+		{name: "verify-full", url: remote + "?sslmode=verify-full"},
+		{name: "キーと値の形", url: "host=db.invalid user=u sslmode=disable", wantErr: true},
+		{name: "複数ホストに localhost 以外がある", url: "postgres://u:p@localhost,db.invalid/db?sslmode=disable", wantErr: true},
+		{name: "localhost", url: "postgres://u:p@localhost/db?sslmode=disable"},
+		{name: "127.0.0.1", url: "postgres://u:p@127.0.0.1/db"},
+		{name: "::1", url: "postgres://u:p@[::1]/db?sslmode=disable"},
+		{name: "unix ソケット", url: "host=/var/run/postgresql user=u"},
+		{name: "localhost で始まる別のホスト", url: "postgres://u:p@localhost.invalid/db?sslmode=disable", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config, err := pgx.ParseConfig(tt.url)
+			require.NoError(t, err)
+
+			err = requireTLS(&config.Config)
+
+			if tt.wantErr {
+				assert.ErrorIs(t, err, errInsecureConnection)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestRun_TLS無しの接続は繋がずに拒む(t *testing.T) {
+	code, logs := runMigrate("postgres://dbuser:s3cretpw@db-host.invalid:5432/db")
+
+	assert.Equal(t, 1, code)
+	assert.Contains(t, logs, `"stage":"tls"`)
+	for _, secret := range []string{"s3cretpw", "dbuser", "db-host"} {
+		assert.NotContains(t, logs, secret)
+	}
 }
 
 // versionTable は goose_db_version の列の定義を文字列で返すのだ。

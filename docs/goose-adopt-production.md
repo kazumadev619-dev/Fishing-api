@@ -7,8 +7,14 @@
 前提:
 
 - リポジトリのルートで実行する。
-- (a) を始めてから (b) が終わるまで、deploy を止める。FishingConditionsApp の deploy は Prisma の `db-migrate` Job を流すので、間に流れると (a) で比べた形が変わる。
+- (a) を始めてから (c) が終わるまで、deploy を止める。FishingConditionsApp の deploy は Prisma の `db-migrate` Job を流すので、間に流れると (a) で比べた形が変わったり、両方からスキーマを変えたりする。(c) の Prisma の Job を外す変更が反映されるまで、Prisma の Job を流さない。
 - `DATABASE_URL_DIRECT` を、本番の direct（プールを通さない）接続の URL で環境変数に入れておく。値を画面やログに出さない。
+- 実行する前に、`DATABASE_URL_DIRECT` に `sslmode` があることを確かめる。`cmd/migrate` は localhost 以外への TLS 無しの接続（`sslmode` の指定なし、`disable`、`allow`、`prefer`）を拒む。次のコマンドは値を出さずに `OK` か `NG` だけを出す。Go の Job に渡す値でも同じことを確かめる。
+
+  ```bash
+  printenv DATABASE_URL_DIRECT | grep -qE '[?&]sslmode=(require|verify-ca|verify-full)(&|$)' && echo OK || echo NG
+  ```
+
 - `psql` と `pg_dump` は、接続に失敗するとホスト名やユーザー名をエラーに出す。出力を共有したり、エージェントに読ませたりしない。
 - 下の `postgres:17` は、本番の PostgreSQL のメジャー版に合わせる（`pg_dump` はサーバーより古い版だと失敗する）。
 
@@ -60,7 +66,7 @@ Go の `db-migrate` の Job を**流す前**なら、版の表を消せば (b) �
 
 ```sh
 docker run --rm -e DATABASE_URL_DIRECT postgres:17 \
-  sh -c 'psql -v ON_ERROR_STOP=1 "$DATABASE_URL_DIRECT" -c "DROP TABLE goose_db_version"'
+  sh -c 'psql -v ON_ERROR_STOP=1 "$DATABASE_URL_DIRECT" -c "DROP TABLE IF EXISTS goose_db_version"'
 ```
 
 Job を流したあとは消さない。版 2 以降の適用の記録も失われる。
