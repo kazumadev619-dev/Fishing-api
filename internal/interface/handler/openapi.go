@@ -26,7 +26,8 @@ func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler) {
 		TideHandler:    t,
 	}, nil)
 
-	openapi.RegisterHandlersWithOptions(r, srv, openapi.GinServerOptions{
+	// GinServerOptions.Middlewares はクエリのバインド後に走るため、グループのミドルウェアにする。
+	openapi.RegisterHandlersWithOptions(r.Group("", firstQueryValueOnly), srv, openapi.GinServerOptions{
 		ErrorHandler: func(c *gin.Context, err error, statusCode int) {
 			ctx := c.Request.Context()
 			switch c.FullPath() {
@@ -57,6 +58,16 @@ func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler) {
 			}
 		},
 	})
+}
+
+// firstQueryValueOnly は同じキーが複数あるクエリを先頭の値だけにする。
+// 生成ラッパーは重複を 400 にするが、段2は先頭の値を使っていた。
+func firstQueryValueOnly(c *gin.Context) {
+	query := c.Request.URL.Query()
+	for key, values := range query {
+		query[key] = values[:1]
+	}
+	c.Request.URL.RawQuery = query.Encode()
 }
 
 func writeOpenAPIResponse(ctx context.Context, err error) {
