@@ -81,23 +81,30 @@ func (h *WeatherHandler) GetWeather(ctx context.Context, req openapi.GetWeatherR
 	}
 
 	if weatherType == "forecast" {
-		raw, fromCache, err := h.usecase.GetForecast(reqCtx, req.Params.Lat, req.Params.Lon, units)
-		if err != nil {
-			return h.handleWeatherError(reqCtx, path, err), nil
-		}
-		var resp openapi.WeatherResponse
-		if err := resp.FromWeatherForecastResponse(openapi.WeatherForecastResponse{
-			Success:   true,
-			Type:      openapi.WeatherForecastResponseTypeForecast,
-			Data:      raw,
-			FromCache: fromCache,
-			FetchedAt: isoTime(time.Now()),
-		}); err != nil {
-			return nil, fmt.Errorf("marshaling weather forecast response: %w", err)
-		}
-		return openapi.GetWeather200JSONResponse(resp), nil
+		return h.getForecast(reqCtx, path, req, units)
 	}
+	return h.getCurrent(reqCtx, path, req, units)
+}
 
+func (h *WeatherHandler) getForecast(reqCtx context.Context, path string, req openapi.GetWeatherRequestObject, units string) (openapi.GetWeatherResponseObject, error) {
+	raw, fromCache, err := h.usecase.GetForecast(reqCtx, req.Params.Lat, req.Params.Lon, units)
+	if err != nil {
+		return h.handleWeatherError(reqCtx, path, err), nil
+	}
+	var resp openapi.WeatherResponse
+	if err := resp.FromWeatherForecastResponse(openapi.WeatherForecastResponse{
+		Success:   true,
+		Type:      openapi.WeatherForecastResponseTypeForecast,
+		Data:      raw,
+		FromCache: fromCache,
+		FetchedAt: isoTime(time.Now()),
+	}); err != nil {
+		return nil, fmt.Errorf("marshaling weather forecast response: %w", err)
+	}
+	return openapi.GetWeather200JSONResponse(resp), nil
+}
+
+func (h *WeatherHandler) getCurrent(reqCtx context.Context, path string, req openapi.GetWeatherRequestObject, units string) (openapi.GetWeatherResponseObject, error) {
 	w, fromCache, err := h.usecase.GetCurrent(reqCtx, req.Params.Lat, req.Params.Lon, units)
 	if err != nil {
 		return h.handleWeatherError(reqCtx, path, err), nil

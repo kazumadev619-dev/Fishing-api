@@ -34,9 +34,10 @@ func serve(ctx context.Context, srv *http.Server, ln net.Listener, timeout time.
 	}
 
 	slog.Info("server shutting down", "timeout", timeout)
-	sctx, cancel := context.WithTimeout(context.Background(), timeout)
+	// ctx は取り消し済みなので、親にすると待たずに終わる。終了処理には新しい起点が要る。
+	sctx, cancel := context.WithTimeout(context.Background(), timeout) //nolint:forbidigo // 取り消し済みの ctx を引き継がない意図
 	defer cancel()
-	if err := srv.Shutdown(sctx); err != nil {
+	if err := srv.Shutdown(sctx); err != nil { //nolint:contextcheck // sctx は意図して ctx から切り離している
 		// 残った接続を閉じて要求の context を取り消し、後片付け（DB プールの Close）が待たされないようにする
 		return fmt.Errorf("shutting down server: %w", errors.Join(err, srv.Close()))
 	}

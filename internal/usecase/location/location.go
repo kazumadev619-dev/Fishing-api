@@ -57,7 +57,7 @@ func (u *LocationUsecase) Search(ctx context.Context, query string, limit int) (
 	}
 
 	if b, err := json.Marshal(results); err == nil {
-		u.cache.Set(ctx, key, b, locationCacheTTL) //nolint:errcheck
+		u.cache.Set(ctx, key, b, locationCacheTTL) //nolint:errcheck,gosec // キャッシュへの書き込みの失敗は応答に影響しない
 	}
 
 	return results, nil

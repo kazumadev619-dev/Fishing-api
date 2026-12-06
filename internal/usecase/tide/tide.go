@@ -55,7 +55,7 @@ func (u *TideUsecase) GetTideData(ctx context.Context, prefCode, portCode, date,
 	}
 
 	if b, err := json.Marshal(data); err == nil {
-		u.cache.Set(ctx, key, b, tideTTL) //nolint:errcheck
+		u.cache.Set(ctx, key, b, tideTTL) //nolint:errcheck,gosec // キャッシュへの書き込みの失敗は応答に影響しない
 	}
 
 	return data, false, nil

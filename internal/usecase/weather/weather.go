@@ -56,7 +56,7 @@ func (u *WeatherUsecase) GetCurrent(ctx context.Context, lat, lon float64, units
 	}
 
 	if b, err := json.Marshal(data); err == nil {
-		u.cache.Set(ctx, key, b, weatherTTL) //nolint:errcheck
+		u.cache.Set(ctx, key, b, weatherTTL) //nolint:errcheck,gosec // キャッシュへの書き込みの失敗は応答に影響しない
 	}
 
 	return data, false, nil
@@ -76,7 +76,7 @@ func (u *WeatherUsecase) GetForecast(ctx context.Context, lat, lon float64, unit
 		return nil, false, fmt.Errorf("fetching weather forecast for %.4f,%.4f: %w", lat, lon, err)
 	}
 
-	u.cache.Set(ctx, key, data, weatherTTL) //nolint:errcheck
+	u.cache.Set(ctx, key, data, weatherTTL) //nolint:errcheck,gosec // キャッシュへの書き込みの失敗は応答に影響しない
 
 	return data, false, nil
 }

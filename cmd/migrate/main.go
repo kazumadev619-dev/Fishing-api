@@ -37,7 +37,7 @@ func main() {
 	if *checkOnly {
 		os.Exit(checkURL(os.Getenv, logger))
 	}
-	os.Exit(run(context.Background(), os.Getenv, logger))
+	os.Exit(run(context.Background(), os.Getenv, logger)) //nolint:forbidigo // プロセスの起点
 }
 
 // run は migration を当て、終了コードを返すのだ。
@@ -86,7 +86,7 @@ func loadConfig(getenv func(string) string) (*pgx.ConnConfig, error) {
 func migrate(ctx context.Context, config *pgx.ConnConfig) (int64, error) {
 	// 確かめた設定そのもので繋ぐ
 	db := stdlib.OpenDB(*config)
-	defer func() { _ = db.Close() }()
+	defer func() { _ = db.Close() }() //nolint:errcheck // 処理を終えた後の Close の失敗は結果に影響しない
 
 	if err := db.PingContext(ctx); err != nil {
 		return 0, fmt.Errorf("connecting to database: %w", err)
