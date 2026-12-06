@@ -45,7 +45,7 @@ ADR 0004（sqlc + pgx）は「Go からどう DB を読み書きするか」の�
 
 #### Down の運用
 
-起点の Down は失敗させる（`RAISE EXCEPTION`。版も表も変わらない）。2本目以降の migration は Down を書き、CI で up→down→up の往復を確かめる（方針。CI のジョブはまだ無い）。本番では Down を使わず、新しい migration を足して前に進めて直す。本番に migration を当てる前に、Neon のブランチを切る。
+起点の Down は失敗させる（`RAISE EXCEPTION`。版も表も変わらない）。goose の `reset`（`down-to 0` も同じ）は、2本目以降の Down を新しい順に流して確定させたあと、起点で失敗する。起点とその表は残るが、2本目以降が足した表やデータは戻らない。2本目以降の migration は Down を書き、CI で up→down→up の往復を確かめる（方針。CI のジョブはまだ無い）。本番では Down を使わず、新しい migration を足して前に進めて直す。本番に migration を当てる前に、Neon のブランチを切る。
 
 ## Positive Consequences
 
