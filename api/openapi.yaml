@@ -94,7 +94,7 @@ paths:
         天気と潮汐は並べて取る。どちらかが失敗したら、もう片方の完了を待ってから失敗にする
         （両方失敗なら天気の失敗を理由にする）。スコアは、両方取れたときだけ出す。
         date が今日（JST）なら現在時刻で、今日以外なら JST 9:00 で計算する。
-        Server-Timing（scores;dur=ミリ秒）は、このパスのすべての応答に付く。
+        Server-Timing（scores;dur=ミリ秒）は、内部トークンの 401 を除く応答に付く。
       parameters:
         - name: lat
           in: query
