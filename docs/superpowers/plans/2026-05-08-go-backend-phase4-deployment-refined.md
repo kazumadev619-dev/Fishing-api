@@ -1,5 +1,7 @@
 # Go Backend Phase 4: Deployment Implementation Plan（Refined）
 
+> **この計画は古い（2026-12-05）。** 実装には使わないこと。段3（Phase 4）の決定は [ADR 0009](../../adr/0009-phase4-deployment-and-internal-token.md)、[ADR 0006](../../adr/0006-incremental-migration-via-nextjs-bff.md)、[issue #27](https://github.com/kazumadev619-dev/Fishing-api/issues/27) を参照する。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 > **Refined 版について:** 本ファイルは `2026-04-07-go-backend-phase4-deployment.md` を踏襲しつつ、Phase 4 着手前の前提整備（Branch A）で確定した以下を反映した改訂版なのだ。
