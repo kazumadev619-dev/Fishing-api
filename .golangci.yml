@@ -19,10 +19,77 @@ linters:
     - nilerr          # nil エラー返却の検出
     - exhaustive      # switch 文の網羅性チェック
     - wrapcheck       # エラーラップ漏れ検出（外部パッケージ呼び出し時）
+    # --- 規約を機械的に強制するもの ---
+    - depguard        # 層の import 方向（settings の depguard）
+    - forbidigo       # panic・Print 系・context.Background/TODO・DB 直呼びの禁止
+    - errname         # エラー型・センチネルの名前（Err / Error 接尾辞）
+    - containedctx    # context を struct に持たない
+    - contextcheck    # 受け取った ctx を引き継ぐ
+    - errorlint       # エラーの比較・型アサーションは errors.Is / As
+    - nestif          # if の深いネスト
+    - funlen          # 関数の長さ
+    - gosec           # セキュリティ検査
+    - revive          # 命名・エラー文字列・ctx 引数の位置（exported / package-comments は入れない）
 
   settings:
     exhaustive:
       default-signifies-exhaustive: true
+    depguard:
+      rules:
+        domain:
+          files: ["**/internal/domain/**"]
+          deny:
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/usecase, desc: domain は usecase を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure, desc: domain は infrastructure を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/interface, desc: domain は interface を import しない}
+        usecase:
+          files: ["**/internal/usecase/**"]
+          deny:
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure, desc: usecase は infrastructure を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/interface, desc: usecase は interface を import しない}
+        interface:
+          files: ["**/internal/interface/**"]
+          deny:
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure, desc: interface は infrastructure を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/db/generated, desc: interface は db/generated を import しない}
+        generated:
+          files: ["**/*.go", "!**/internal/infrastructure/db/**"]
+          deny:
+            - {pkg: github.com/kazumadev619-dev/fishing-api/db/generated, desc: db/generated は infrastructure/db だけが import する}
+        openapi:
+          files: ["**/*.go", "!**/internal/interface/**"]
+          deny:
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/interface/openapi, desc: openapi は interface だけが import する}
+        infra-assembly:
+          files: ["**/*.go", "!**/cmd/**", "!**/internal/infrastructure/**"]
+          deny:
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure, desc: infrastructure を組み立てて渡すのは cmd だけ}
+    forbidigo:
+      forbid:
+        - {pattern: '^panic$', msg: panic は使わない}
+        - {pattern: '^(fmt\.(Print|Printf|Println)|log\.(Print|Printf|Println|Fatal|Fatalf|Fatalln|Panic|Panicf|Panicln))$', msg: slog を使う}
+        - {pattern: '^context\.(Background|TODO)$', msg: ctx は引数で渡す}
+        # analyze-types では、メソッドは「パッケージ名.型.メソッド」の形で照合される（import パスではない）
+        - {pattern: '^sql\.(DB|Tx|Conn)\.(Query|QueryRow|Exec|QueryContext|QueryRowContext|ExecContext)$', msg: SQL は sqlc 経由}
+        - {pattern: '^(pgxpool\.Pool|pgx\.Conn|pgx\.Tx)\.(Query|QueryRow|Exec)$', msg: SQL は sqlc 経由}
+      analyze-types: true
+    errname: {}
+    revive:
+      rules:
+        - name: receiver-naming
+        - name: var-naming
+        - name: indent-error-flow
+        - name: early-return
+        - name: error-naming
+        - name: error-strings
+        - name: context-as-argument
+    nestif:
+      min-complexity: 5
+    funlen:
+      lines: 50
+      statements: -1
+    errcheck:
+      check-blank: true
 
   exclusions:
     rules:
@@ -31,6 +98,14 @@ linters:
         linters:
           - errcheck
           - wrapcheck
+      # テストコードは、足した規約の検査も外す（DSN の例・長いテーブル・Html などの名前）
+      - path: _test\.go
+        linters:
+          - contextcheck
+          - forbidigo
+          - funlen
+          - gosec
+          - revive
       # 生成コードは除外（パスベースで全 linter を抑止）
       - path: db/generated/
         text: ".*"
