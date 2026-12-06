@@ -42,5 +42,5 @@ FishingConditionsApp のバックエンドは Raspberry Pi 5 上の k3s で運�
 ## Links
 
 - 設計仕様: [`docs/superpowers/specs/2026-04-07-go-backend-design.md`](../superpowers/specs/2026-04-07-go-backend-design.md)（「DB 選定理由（Neon 採用）」節）
-- セキュリティルール: [`.claude/rules/security.md`](../../.claude/rules/security.md)（DB 接続 / `sslmode=require`）
+- セキュリティルール: [`.claude/rules/security.md`](https://github.com/kazumadev619-dev/Fishing-api/blob/355f9aa0c7151c2fcfaaf8f346ca7e68fb3fac98/.claude/rules/security.md)（DB 接続 / `sslmode=require`）
 - 関連: [ADR 0002 — Redis on k3s Pod](0002-redis-on-k3s-pod.md), [ADR 0004 — DB アクセス sqlc + pgx](0004-db-access-sqlc-pgx.md)

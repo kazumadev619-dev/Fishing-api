@@ -69,7 +69,7 @@
 ## Links
 
 - 関連: [ADR 0006 — Next を BFF にして1本ずつ Go に移す](0006-incremental-migration-via-nextjs-bff.md)、[ADR 0007 — スキーマの正を Go 側に移し、goose で管理する](0007-schema-ownership-goose.md)
-- OpenAPI 運用ルール: [`.claude/rules/openapi.md`](../../.claude/rules/openapi.md)
+- OpenAPI 運用ルール: [`.claude/rules/openapi.md`](https://github.com/kazumadev619-dev/Fishing-api/blob/355f9aa0c7151c2fcfaaf8f346ca7e68fb3fac98/.claude/rules/openapi.md)
 - 仕様ファイル: [`api/openapi.yaml`](../../api/openapi.yaml)
 - oapi-codegen: https://github.com/oapi-codegen/oapi-codegen
 - kin-openapi: https://github.com/getkin/kin-openapi

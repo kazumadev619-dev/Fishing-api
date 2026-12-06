@@ -62,5 +62,5 @@ ADR 0004（sqlc + pgx）は「Go からどう DB を読み書きするか」の�
 ## Links
 
 - 関連: [ADR 0004 — DB アクセスに sqlc + pgx/v5](0004-db-access-sqlc-pgx.md)、[ADR 0006 — Next を BFF にして1本ずつ Go に移す](0006-incremental-migration-via-nextjs-bff.md)
-- sqlc / DB 管理ルール: [`.claude/rules/sqlc.md`](../../.claude/rules/sqlc.md)
+- sqlc / DB 管理ルール: [`.claude/rules/sqlc.md`](https://github.com/kazumadev619-dev/Fishing-api/blob/355f9aa0c7151c2fcfaaf8f346ca7e68fb3fac98/.claude/rules/sqlc.md)
 - goose: https://github.com/pressly/goose

@@ -40,8 +40,8 @@ Go から PostgreSQL（Neon、[ADR 0001](0001-database-provider-neon.md)）に�
 ## Links
 
 - 設計仕様: [`docs/superpowers/specs/2026-04-07-go-backend-design.md`](../superpowers/specs/2026-04-07-go-backend-design.md)（「インフラストラクチャ層 / sqlc 設定」節）
-- sqlc / DB 管理ルール: [`.claude/rules/sqlc.md`](../../.claude/rules/sqlc.md)
-- セキュリティルール: [`.claude/rules/security.md`](../../.claude/rules/security.md)（SQL インジェクション防止）
+- sqlc / DB 管理ルール: [`.claude/rules/sqlc.md`](https://github.com/kazumadev619-dev/Fishing-api/blob/355f9aa0c7151c2fcfaaf8f346ca7e68fb3fac98/.claude/rules/sqlc.md)
+- セキュリティルール: [`.claude/rules/security.md`](https://github.com/kazumadev619-dev/Fishing-api/blob/355f9aa0c7151c2fcfaaf8f346ca7e68fb3fac98/.claude/rules/security.md)（SQL インジェクション防止）
 - 設定: `sqlc.yaml`、クエリ: `db/queries/`、生成コード: `db/generated/`
 - スキーマの正: [ADR 0007 — スキーマの正を Go 側に移し、goose で管理する](0007-schema-ownership-goose.md)
 - 関連: [ADR 0001 — DB プロバイダ Neon](0001-database-provider-neon.md)
