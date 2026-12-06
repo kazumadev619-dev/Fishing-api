@@ -8,6 +8,14 @@ if [[ $# -eq 0 ]]; then
     docs/goose-adopt-production.md .claude/rules/*.md
 fi
 
+# 文書が無いと grep の失敗が下の || true に隠れて素通りするので、先に確かめる
+for doc in "$@"; do
+  if [[ ! -f "$doc" ]]; then
+    echo "文書が無い: $doc" >&2
+    exit 1
+  fi
+done
+
 # コードとして書かれた箇所（` の直後か行頭）だけを拾う
 used=$(grep -hoE '(^[[:space:]]*|`)make [a-z][a-z0-9-]*' "$@" | awk '{ print $NF }' | sort -u || true)
 status=0

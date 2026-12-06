@@ -54,7 +54,7 @@
 ## ローカル開発
 
 ```bash
-# 前提: Go 1.26+, Docker, sqlc, golangci-lint, lefthook
+# 前提: Go 1.26+, Docker, sqlc, golangci-lint, gofumpt, lefthook
 
 # 環境変数設定（DATABASE_URL には Neon か自分で用意した PostgreSQL を設定する）
 cp .env.example .env
