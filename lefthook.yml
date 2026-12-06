@@ -12,7 +12,7 @@ pre-commit:
 
     golangci-lint:
       glob: "*.go"
-      run: golangci-lint run --fix --fast-only --no-config ./...
+      run: golangci-lint run --fix --fast-only ./...
       stage_fixed: true
 
     # 秘密情報の混入を止める。値は出力しない（--redact）
