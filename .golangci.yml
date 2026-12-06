@@ -29,6 +29,7 @@ linters:
     - nestif          # if の深いネスト
     - funlen          # 関数の長さ
     - gosec           # セキュリティ検査
+    - nolintlint      # 理由のない nolint を許さない
     - revive          # 命名・エラー文字列・ctx 引数の位置（exported / package-comments は入れない）
 
   settings:
@@ -73,7 +74,9 @@ linters:
         - {pattern: '^sql\.(DB|Tx|Conn)\.(Query|QueryRow|Exec|QueryContext|QueryRowContext|ExecContext)$', msg: SQL は sqlc 経由}
         - {pattern: '^(pgxpool\.Pool|pgx\.Conn|pgx\.Tx)\.(Query|QueryRow|Exec)$', msg: SQL は sqlc 経由}
       analyze-types: true
-    errname: {}
+    nolintlint:
+      require-explanation: true
+      require-specific: true
     revive:
       rules:
         - name: receiver-naming
