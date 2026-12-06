@@ -13,8 +13,7 @@ import (
 )
 
 func TestUserRepository_CreateAndFind(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	repo := NewUserRepository(db)
@@ -44,8 +43,7 @@ func TestUserRepository_CreateAndFind(t *testing.T) {
 }
 
 func TestUserRepository_FindByEmail_NotFound(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	repo := NewUserRepository(db)
@@ -55,8 +53,7 @@ func TestUserRepository_FindByEmail_NotFound(t *testing.T) {
 }
 
 func TestUserRepository_FindByID_NotFound(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	repo := NewUserRepository(db)
@@ -66,8 +63,7 @@ func TestUserRepository_FindByID_NotFound(t *testing.T) {
 }
 
 func TestUserRepository_UpdateEmailVerified(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	repo := NewUserRepository(db)
@@ -97,8 +93,7 @@ func TestUserRepository_UpdateEmailVerified(t *testing.T) {
 }
 
 func TestUserRepository_UpdateEmailVerified_NotFound(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	repo := NewUserRepository(db)

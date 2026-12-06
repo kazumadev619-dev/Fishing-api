@@ -74,11 +74,11 @@ func TestClassifyDBError_ConnectTimeErrors(t *testing.T) {
 		),
 	)
 	require.NoError(t, err)
-	defer func() {
+	t.Cleanup(func() {
 		if err := container.Terminate(ctx); err != nil {
 			t.Logf("failed to terminate test container: %v", err)
 		}
-	}()
+	})
 	connStr, err := container.ConnectionString(ctx, "sslmode=disable")
 	require.NoError(t, err)
 

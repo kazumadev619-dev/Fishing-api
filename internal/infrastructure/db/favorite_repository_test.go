@@ -28,8 +28,7 @@ func createUser(t *testing.T, repo repository.UserRepository) uuid.UUID {
 }
 
 func TestFavoriteRepository_Add_FindByUserID(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	userRepo := NewUserRepository(db)
@@ -49,8 +48,7 @@ func TestFavoriteRepository_Add_FindByUserID(t *testing.T) {
 }
 
 func TestFavoriteRepository_FindByUserID_FullLocation(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	userRepo := NewUserRepository(db)
@@ -77,8 +75,7 @@ func TestFavoriteRepository_FindByUserID_FullLocation(t *testing.T) {
 }
 
 func TestFavoriteRepository_FindByUserID_Empty(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	userRepo := NewUserRepository(db)
@@ -92,8 +89,7 @@ func TestFavoriteRepository_FindByUserID_Empty(t *testing.T) {
 }
 
 func TestFavoriteRepository_Exists_TrueFalse(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	userRepo := NewUserRepository(db)
@@ -116,8 +112,7 @@ func TestFavoriteRepository_Exists_TrueFalse(t *testing.T) {
 }
 
 func TestFavoriteRepository_Delete_Success(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	userRepo := NewUserRepository(db)
@@ -137,8 +132,7 @@ func TestFavoriteRepository_Delete_Success(t *testing.T) {
 }
 
 func TestFavoriteRepository_Delete_NotFound(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	userRepo := NewUserRepository(db)

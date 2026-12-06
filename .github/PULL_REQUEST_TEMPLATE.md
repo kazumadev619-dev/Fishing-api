@@ -8,8 +8,6 @@
 
 ## テスト方法
 
-- [ ] `make test` が全PASS
-- [ ] `make lint` がエラーなし
 - [ ] ローカルで動作確認済み（`curl http://localhost:8080/health`）
 
 ## 関連 Issue

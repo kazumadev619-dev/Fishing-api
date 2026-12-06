@@ -21,42 +21,13 @@
 
 ## API エンドポイント
 
-| メソッド | パス | 説明 | 認証 |
-|---------|------|------|------|
-| GET | `/health` | ヘルスチェック | 不要 |
-| POST | `/api/auth/register` | ユーザー登録 | 不要 |
-| POST | `/api/auth/login` | ログイン | 不要 |
-| POST | `/api/auth/refresh` | トークンリフレッシュ | 不要 |
-| GET | `/api/auth/verify-email` | メール認証 | 不要 |
-| GET | `/api/weather` | 天気情報取得 | 不要 |
-| GET | `/api/tide` | 潮汐情報取得 | 不要 |
-| GET | `/api/location/search` | 地点検索 | 不要 |
-| GET | `/api/score` | 釣り条件スコア取得 | 不要 |
-| GET | `/api/favorites` | お気に入り一覧 | JWT必要 |
-| POST | `/api/favorites` | お気に入り追加 | JWT必要 |
-| DELETE | `/api/favorites/:id` | お気に入り削除 | JWT必要 |
+[`api/openapi.yaml`](api/openapi.yaml) と [`internal/interface/router/router.go`](internal/interface/router/router.go) を参照（OpenAPI に載っているのは移行済みのエンドポイントだけ）。
 
 ## アーキテクチャ
 
 ![Architecture](docs/FishingApp-Architecture.drawio.png)
 
-クリーンアーキテクチャ（依存は内側のみ）：
-
-```
-domain → usecase → infrastructure / interface
-```
-
-```
-api/               OpenAPI 仕様（api/openapi.yaml）・oapi-codegen 設定
-cmd/server/        エントリポイント
-config/            環境変数設定
-domain/            エンティティ・リポジトリIF
-usecase/           ビジネスロジック
-infrastructure/    DB・外部API実装
-interface/         HTTPハンドラー・ミドルウェア・OpenAPI生成コード
-pkg/               JWT・バリデーター
-db/                goose の migration・sqlc クエリ・生成コード
-```
+クリーンアーキテクチャ（[ADR 0005](docs/adr/0005-clean-architecture-layers.md)）。
 
 ## デプロイ構成
 
@@ -83,13 +54,13 @@ db/                goose の migration・sqlc クエリ・生成コード
 ## ローカル開発
 
 ```bash
-# 前提: Go 1.26+, Docker, sqlc, golangci-lint
+# 前提: Go 1.26+, Docker, sqlc, golangci-lint, lefthook
 
-# 環境変数設定
+# 環境変数設定（DATABASE_URL には Neon か自分で用意した PostgreSQL を設定する）
 cp .env.example .env
 
-# DB・Redis 起動
-make docker-up
+# Redis 起動（docker-compose が起動するのは Redis だけ）
+make redis-up
 
 # sqlc コード生成
 make sqlc-gen
@@ -101,38 +72,10 @@ make run
 curl http://localhost:8080/health
 ```
 
-## コマンド一覧
-
-```bash
-make run         # 開発サーバー起動（:8080）
-make test        # 全テスト実行
-make lint        # Lint チェック
-make sqlc-gen    # sqlc コード再生成
-make migrate     # DB に migration を適用（DATABASE_URL_DIRECT）
-make openapi-gen # OpenAPI 仕様（api/openapi.yaml）から Go コード再生成
-make docker-up   # DB・Redis 起動
-make docker-down # DB・Redis 停止
-make build       # バイナリビルド（./bin/server）
-```
-
-## テスト方針
-
-| レイヤー | 手法 | ツール |
-|---------|------|--------|
-| usecase | モックリポジトリ | `testify/mock` |
-| infrastructure/db | 実 PostgreSQL コンテナ（Neon 非依存） | `testcontainers-go` |
-| interface/handler | ルーター統合テスト | `httptest` + Gin |
-
-詳細は [`.claude/rules/testing.md`](.claude/rules/testing.md) を参照。
+そのほかのコマンドは [`Makefile`](Makefile) を参照。
 
 ## ドキュメント
 
 - [OpenAPI 仕様（HTTP API 契約の正）](api/openapi.yaml)
-- [設計ドキュメント](docs/superpowers/specs/2026-04-07-go-backend-design.md)
 - [アーキテクチャ決定記録（ADR）](docs/adr/)
 - [開発コントリビューションガイド](CONTRIBUTING.md)
-- [Phase 0: リポジトリ整備](docs/superpowers/plans/2026-04-07-go-backend-phase0-repo-setup.md)
-- [Phase 1: 基盤構築](docs/superpowers/plans/2026-04-07-go-backend-phase1-foundation.md)
-- [Phase 2: 認証](docs/superpowers/plans/2026-04-07-go-backend-phase2-auth.md)
-- [Phase 3: コアAPI](docs/superpowers/plans/2026-04-07-go-backend-phase3-core-apis.md)
-- [Phase 4: デプロイの決定（ADR 0009）](docs/adr/0009-phase4-deployment-and-internal-token.md)（Kubernetes のマニフェストは fishing-infra に置く。`docs/superpowers/plans/` の Phase 4 の計画は古い）

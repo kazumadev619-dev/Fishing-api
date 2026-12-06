@@ -1,0 +1,71 @@
+name: Checks
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+# 同一ブランチで新しい push があったら古い実行をキャンセル
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  repo:
+    name: repository rules
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Secrets scan (gitleaks)
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --no-banner
+
+      - name: Migrations are append-only
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: scripts/check-migrations-append-only.sh "$BASE_SHA"
+
+      - name: Commit messages
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          status=0
+          for sha in $(git log --no-merges --format=%H --perl-regexp --author='^(?!renovate\[bot\])' "$BASE_SHA..$HEAD_SHA"); do
+            git log -1 --format=%s "$sha" > "$RUNNER_TEMP/subject"
+            scripts/check-commit-msg.sh "$RUNNER_TEMP/subject" || status=1
+          done
+          exit $status
+
+      - name: sqlc query annotations
+        run: scripts/check-sqlc-names.sh
+
+      - name: make targets in documents
+        run: scripts/check-make-targets.sh
+
+      - name: usecase coverage (>= 90%)
+        run: scripts/check-usecase-coverage.sh
+
+      - name: sqlc generated code is up to date
+        run: |
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+          make sqlc-gen
+          git status --porcelain -- db/generated
+          test -z "$(git status --porcelain -- db/generated)"

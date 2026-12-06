@@ -35,7 +35,9 @@ func verifiedUser(t *testing.T, email, password string) *entity.User {
 func TestAuthUsecase_Login_Success(t *testing.T) {
 	userRepo := &MockUserRepository{}
 	tokenRepo := &MockVerificationTokenRepository{}
+	defer tokenRepo.AssertExpectations(t)
 	emailClient := &MockEmailClient{}
+	defer emailClient.AssertExpectations(t)
 	mockJWT := &MockJWTManager{}
 
 	user := verifiedUser(t, "ok@example.com", "correctpassword")
@@ -133,7 +135,9 @@ func TestAuthUsecase_Register_CreateError(t *testing.T) {
 
 func TestAuthUsecase_Register_EmailSendError(t *testing.T) {
 	userRepo := &MockUserRepository{}
+	defer userRepo.AssertExpectations(t)
 	tokenRepo := &MockVerificationTokenRepository{}
+	defer tokenRepo.AssertExpectations(t)
 	emailClient := &MockEmailClient{}
 	sendErr := errors.New("resend 500")
 
@@ -154,6 +158,7 @@ func TestAuthUsecase_Register_EmailSendError(t *testing.T) {
 
 func TestAuthUsecase_Register_DeleteOldTokenError(t *testing.T) {
 	userRepo := &MockUserRepository{}
+	defer userRepo.AssertExpectations(t)
 	tokenRepo := &MockVerificationTokenRepository{}
 	delErr := errors.New("delete failed")
 
@@ -171,6 +176,7 @@ func TestAuthUsecase_Register_DeleteOldTokenError(t *testing.T) {
 
 func TestAuthUsecase_Register_TokenCreateError(t *testing.T) {
 	userRepo := &MockUserRepository{}
+	defer userRepo.AssertExpectations(t)
 	tokenRepo := &MockVerificationTokenRepository{}
 	createErr := errors.New("token insert failed")
 
@@ -236,6 +242,7 @@ func TestAuthUsecase_VerifyEmail_FindUserError(t *testing.T) {
 func TestAuthUsecase_VerifyEmail_UpdateError(t *testing.T) {
 	userRepo := &MockUserRepository{}
 	tokenRepo := &MockVerificationTokenRepository{}
+	defer tokenRepo.AssertExpectations(t)
 	updateErr := errors.New("update failed")
 	userID := uuid.New()
 
@@ -253,6 +260,7 @@ func TestAuthUsecase_VerifyEmail_UpdateError(t *testing.T) {
 
 func TestAuthUsecase_VerifyEmail_DeleteTokenError(t *testing.T) {
 	userRepo := &MockUserRepository{}
+	defer userRepo.AssertExpectations(t)
 	tokenRepo := &MockVerificationTokenRepository{}
 	delErr := errors.New("delete failed")
 	userID := uuid.New()
