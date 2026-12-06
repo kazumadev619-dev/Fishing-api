@@ -124,6 +124,7 @@ Fishing-api のマニフェストは fishing-infra の `apps/fishing-api/` に�
 - Next がそのまま返すのは、401以外の、OpenAPI に書いたステータスだけにする。
 - 401は OpenAPI に書いてあるが、内部トークンの誤りなので502に変える。403・404など、OpenAPI に無いステータスも502に変える。
 - 自動で Next の実装には戻さない。戻すときはルートごとのフラグを使う。
+- フラグの変更は、fishing-infra の PR（フラグを入れた変更の revert）で行い、main へのマージで Flux が適用する。`kubectl set env` などの手の変更は、Flux が main の内容で上書きするので使わない。
 
 ### 最初のデプロイ
 
@@ -134,7 +135,7 @@ Fishing-api のマニフェストは fishing-infra の `apps/fishing-api/` に�
 
 ### 置き換えた決定
 
-| #27 の決定 | 置き換え後（#12） |
+| #27 の決定 | 置き換え後（#12 に合わせる） |
 |-----------|------------------|
 | CI が db-migrate の Job を流し、失敗したら `set image` に進まない | Flux が段の順に適用する |
 | `suspend: true` の CronJob のひな形と `kubectl create job --from` | 置かない。Job を段に置く |
@@ -142,6 +143,7 @@ Fishing-api のマニフェストは fishing-infra の `apps/fishing-api/` に�
 | Fishing-api の CI 用の ServiceAccount を `ci-deployer` と分けて作る | CI 用の ServiceAccount は作らない |
 | アプリのマニフェストは Pi で手で適用する | Flux が適用する |
 | 手の再適用に備え、ファイルに実在しないタグを書き、スクリプトで差し替える | digest を git に書く。適用のスクリプトは要らない |
+| 急ぐときは `kubectl set env` で中継のフラグを `false` に上書きし、そのあと `config.env` を直す（issue の本文） | fishing-infra の PR（revert）で戻す |
 | `deploy.yml` のマージが最初のデプロイになる | デプロイは fishing-infra の main へのマージで起きる |
 
 ### 未決
