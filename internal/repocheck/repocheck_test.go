@@ -287,3 +287,17 @@ func constructedType(expr ast.Expr) string {
 	}
 	return ""
 }
+
+// docs/README.md の地図に書いたリンク先が、実在することを確かめる。
+func TestDocsの地図のリンク先は実在する(t *testing.T) {
+	body := read(t, filepath.Join(root, "docs/README.md"))
+	links := regexp.MustCompile(`\]\(([^)#]+)(?:#[^)]*)?\)`).FindAllStringSubmatch(body, -1)
+	require.NotEmpty(t, links, "リンクが無いと検査が素通りする")
+	for _, m := range links {
+		if strings.Contains(m[1], "://") {
+			continue
+		}
+		_, err := os.Stat(filepath.Join(root, "docs", m[1]))
+		assert.NoError(t, err, "docs/README.md のリンク先が無い: %s", m[1])
+	}
+}
