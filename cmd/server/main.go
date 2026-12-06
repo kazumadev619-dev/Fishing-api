@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/kazumadev619-dev/fishing-api/config"
@@ -63,36 +65,8 @@ func main() {
 	}
 }
 
-func run() error {
-	cfg, err := config.Load()
-	if err != nil {
-		return fmt.Errorf("loading config: %w", err)
-	}
-
-	// SIGTERM（k8s のロールアウト）か SIGINT で ctx を取り消す。
-	// 取り消したら通知を解除し、2 回目のシグナルではすぐ終了できるようにする。
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	context.AfterFunc(ctx, stop)
-
-	pool, err := infradb.NewPool(ctx, cfg.Database.URL)
-	if err != nil {
-		return fmt.Errorf("connecting to database: %w", err)
-	}
-	defer pool.Close()
-
-	db := stdlib.OpenDBFromPool(pool)
-	defer func() {
-		if err := db.Close(); err != nil {
-			slog.Error("failed to close db", "error", err)
-		}
-	}()
-
-	cacheClient, err := cache.NewCacheClient(ctx, cfg.Redis.URL)
-	if err != nil {
-		return fmt.Errorf("connecting to redis: %w", err)
-	}
-
+// newRouter は依存を組み立てて、ルーターを返す。
+func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) *gin.Engine {
 	// JWT
 	jwtManager := jwtutil.NewManager(cfg.JWT.AccessSecret, cfg.JWT.RefreshSecret)
 
@@ -123,7 +97,41 @@ func run() error {
 		Favorite: handler.NewFavoriteHandler(favoriteUC),
 	}
 
-	r := router.New(handlers, jwtManager, cfg.InternalToken.Secret)
+	return router.New(handlers, jwtManager, cfg.InternalToken.Secret)
+}
+
+func run() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("loading config: %w", err)
+	}
+
+	// SIGTERM（k8s のロールアウト）か SIGINT で ctx を取り消す。
+	// 取り消したら通知を解除し、2 回目のシグナルではすぐ終了できるようにする。
+	ctx, stop := signal.NotifyContext(context.Background(), //nolint:forbidigo // プロセスの起点
+		os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	context.AfterFunc(ctx, stop)
+
+	pool, err := infradb.NewPool(ctx, cfg.Database.URL)
+	if err != nil {
+		return fmt.Errorf("connecting to database: %w", err)
+	}
+	defer pool.Close()
+
+	db := stdlib.OpenDBFromPool(pool)
+	defer func() {
+		if err := db.Close(); err != nil {
+			slog.Error("failed to close db", "error", err)
+		}
+	}()
+
+	cacheClient, err := cache.NewCacheClient(ctx, cfg.Redis.URL)
+	if err != nil {
+		return fmt.Errorf("connecting to redis: %w", err)
+	}
+
+	r := newRouter(cfg, db, cacheClient)
 
 	srv := newServer(":"+cfg.Server.Port, r)
 	var lc net.ListenConfig

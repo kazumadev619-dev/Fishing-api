@@ -12,8 +12,8 @@ pre-commit:
 
     golangci-lint:
       glob: "*.go"
-      run: golangci-lint run --fix --fast-only --no-config ./...
-      stage_fixed: true
+      # --fix は gofumpt・goimports も動かし、ステージ外のファイルまで書き換えるので付けない
+      run: golangci-lint run --fast-only ./...
 
     # 秘密情報の混入を止める。値は出力しない（--redact）
     gitleaks:
