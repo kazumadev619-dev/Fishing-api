@@ -7,11 +7,10 @@
 前提:
 
 - リポジトリのルートで実行する。
-- (a) を始めてから (c) が終わるまで、Next（FishingConditionsApp）の Prisma の `db-migrate` Job が流れないようにする。Next のデプロイは fishing-infra の main へのマージで起き、Flux が Prisma の Job を適用する。間に流れると、(a) で比べた形が変わったり、両方からスキーマを変えたりする。次の2つを守る。
-  - fishing-infra で、Next のタグを上げる PR（イメージの更新）をマージしない。
-  - Next をすでに Flux でデプロイしているなら、Prisma の Job を含む段を Flux が適用しない状態にする。止め方は、fishing-infra の `apps/fishing-api/README.md` の「最初のデプロイ」に合わせる。
-
-  (c) の Prisma の Job を外す変更が fishing-infra の main に入って反映されるまで、この2つを続ける。
+- (a) を始めてから (c) が終わるまで、Next（FishingConditionsApp）の Prisma の `db-migrate` Job が流れないようにする。間に流れると、(a) で比べた形が変わったり、両方からスキーマを変えたりする。Next のデプロイの形は、今と、Flux に移したあとで違うので、そのときの形に合わせて止める。
+  - 今（Next の Flux 化の前）: FishingConditionsApp の `deploy.yml` が、main への push と手動実行で Prisma の Job を流す。この deploy を止める。
+  - Flux 化のあと（[fishing-infra #16](https://github.com/kazumadev619-dev/fishing-infra/issues/16)）: fishing-infra で Next のタグを上げる PR をマージしない。Prisma の Job を含む段を Flux が適用しない状態にもする。
+  - どちらの形でも、(c) の Prisma の Job を外す変更が反映されるまで続ける。
 - Go の `db-migrate` の Job は、手で流さない。fishing-infra の Flux の段2（`fishing-api-db-migrate`）が、`suspend` を外したときに適用する。流し直すときだけ、オーナーが Pi で Job を消す（Flux が作り直す）。
 - 本番の接続の値は、下の「接続の値を入れる」の方法で入れる。値を画面、ログ、シェルの履歴、コマンドの引数に出さない。コマンドの引数は、同じマシンの `ps` から見える。
 - `psql` と `pg_dump` は、接続に失敗するとホスト名やユーザー名をエラーに出す。出力を共有したり、エージェントに読ませたりしない。
@@ -109,8 +108,8 @@ Job が流れたあとは消さない。版 2 以降の適用の記録も失わ�
 
 ## (c) そのあと
 
-1. fishing-infra の手順で `fishing-api-db-migrate` の `suspend` を外し、Flux に Go の `db-migrate` の Job を適用させる。Job のログが `"msg":"migration succeeded","version":1` なら、起点は当て直されていない。
-2. Job が本番で動いたことを確かめてから、fishing-infra で Next の Prisma の `db-migrate` Job を外す PR をマージする（#27）。両方からスキーマを変えない。反映されるまで、前提の2つ（タグ更新のマージを止める、Prisma の段を適用させない）を続ける。
+1. fishing-infra の手順で `fishing-api-db-migrate` の `suspend` を外し、Flux に Go の `db-migrate` の Job を適用させる（手順は fishing-infra の `clusters/pi/README.md` の「fishing-api の段 1〜3 を適用する」。fishing-infra の #25・#10 のマージ後に main にある）。Job のログが `"msg":"migration succeeded","version":1` なら、起点は当て直されていない。
+2. Job が本番で動いたことを確かめてから、Next の Prisma の `db-migrate` Job を外す変更を入れる（#27）。今は FishingConditionsApp の `deploy.yml` の変更で、Flux 化のあとは fishing-infra の PR である。両方からスキーマを変えない。反映されるまで、前提の「Prisma の Job を流さない」を続ける。
 
 終わったら、下の「後片付け」をする。
 
@@ -128,4 +127,4 @@ Job が流れたあとは消さない。版 2 以降の適用の記録も失わ�
    ```
 
    シェルを閉じても値は消える。値を入れたシェルを開いたままにしない。
-3. やめたあとに Next のタグ更新のマージと Prisma の段の適用を再開してよいのは、Go の `db-migrate` の Job が流れる前で、版の表が無い（(b) を流していないか、戻した）ときである。やり直すときは (a) から行う。Job が流れたあとに失敗した場合は、止めたまま原因を調べる。
+3. やめたあとに Next の deploy（Flux 化のあとは、タグ更新のマージと Prisma の段の適用）を再開してよいのは、Go の `db-migrate` の Job が流れる前で、版の表が無い（(b) を流していないか、戻した）ときである。やり直すときは (a) から行う。Job が流れたあとに失敗した場合は、止めたまま原因を調べる。

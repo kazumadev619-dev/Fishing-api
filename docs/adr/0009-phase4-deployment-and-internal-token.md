@@ -125,7 +125,7 @@ Fishing-api のマニフェストは fishing-infra の `apps/fishing-api/` に�
 - 401は OpenAPI に書いてあるが、内部トークンの誤りなので502に変える。403・404など、OpenAPI に無いステータスも502に変える。
 - 自動で Next の実装には戻さない。戻すときはルートごとのフラグを使う。
 - 戻すときは、fishing-infra に「フラグを `false` にする PR」を出し、main へのマージで Flux が適用する。フラグを入れた変更の revert は、その変更が main の最新の変更として単独で残っているときだけ使える。あとから同じ場所に別の変更が入っていると、revert はコンフリクトするか、別の変更まで巻き戻す。
-- `kubectl set env` などの手の変更は、Flux が main の内容で上書きするので使わない。
+- `kubectl set env` などの手の変更は、Flux が main の内容で上書きするので、Kustomization を止めないままでは使わない。止めたうえで使う場合は、下の「急ぎの手段（未決）」の2だけである。
 
 #### 戻すのにかかる時間
 
@@ -135,7 +135,7 @@ PR を出す、fishing-infra の CI が通る、オーナーがマージする�
 |------|------|
 | PR の作成からマージまで | 人の時間。CI とオーナーの承認に左右される |
 | マージから Flux が検知するまで | GitRepository の `interval`（1分）以内 |
-| 検知から Pod の入れ替わりまで | Kustomization の `timeout`（fishing-api の段3は5分）が上限 |
+| 検知から Pod の入れ替わりまで | フラグを持つ Next の段の `timeout` が上限。値は #16 で決まる（fishing-api の段3は、fishing-infra の #25 の案で5分） |
 
 Next の側は段を通るので、通しの時間はまだ測っていない。fishing-infra の Next の Flux 化（[fishing-infra #16](https://github.com/kazumadev619-dev/fishing-infra/issues/16)）のあとに、実際に測って書き直す。
 
@@ -144,7 +144,7 @@ Next の側は段を通るので、通しの時間はまだ測っていない。
 次のどちらかを許すかは、オーナーが決めていない。決まるまでは、1つ目だけを使う。
 
 1. 上の PR を急いでマージする。Flux を止めずに済む。
-2. 該当の Kustomization だけを `flux suspend` で止め、手でフラグを `false` にしてから、同じ内容の PR を出す。マージしたら `flux resume` する。マージまでの間に Flux が手の変更を上書きしないので、PR を待たずに戻せる。
+2. 該当の Kustomization だけを `flux suspend` で止め、手でフラグを `false` にしてから（変える対象は、フラグを持つ Deployment の env か ConfigMap のどちらか。ConfigMap は名前にハッシュが付く生成物なので、使うなら #16 で手順を決める）、同じ内容の PR を出す。マージしたら `flux resume` する。マージまでの間に Flux が手の変更を上書きしないので、PR を待たずに戻せる。
 
 推奨は、2 を許すこと。条件は次のとおり。条件を満たさないなら許さない。
 
@@ -181,8 +181,8 @@ Next の側は段を通るので、通しの時間はまだ測っていない。
 
 - Fishing-api の `deploy.yml` の起動条件。#27 の「最初は `workflow_dispatch` だけで入れ、手で1回成功させてから push でも動かす」は、マージがデプロイになる前提の決定で、その前提は無くなった。
 - fishing-api にスモークテストの段を置くか。#12 の fishing-api の段の並びには無い。
-- fishing-api の `activeDeadlineSeconds`、`timeout`、`interval` の具体的な値。
-- goose の手順(a)(b)が終わるまで、Flux の適用をどう止めておくか。
+- fishing-api の `activeDeadlineSeconds`、`timeout`、`interval` の最終の値。fishing-infra の #25 の案（段3は `timeout` 5分、`interval` 15分）が入るまでは、この ADR の値は目安である。
+- goose の手順(a)(b)が終わるまで、Flux の適用をどう止めておくか。fishing-infra の #25 は、3つの Kustomization を `suspend: true` で入れる案である。
 - [ADR 0007](0007-schema-ownership-goose.md) の「本番に migration を当てる前に Neon のブランチを切る」を、いつ行うか。Flux では fishing-infra へのマージで migration が流れる。
 - 急ぎの戻しに `flux suspend` を許すか（上の「中継の失敗と戻し方」）。推奨は、条件つきで許すこと。
 
