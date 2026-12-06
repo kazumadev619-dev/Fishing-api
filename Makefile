@@ -15,7 +15,7 @@ test-short:
 # cover: 全体カバレッジを計測し 80% 未満なら fail する。
 # 生成コード（db/generated・internal/interface/openapi）はテスト対象外（rules/sqlc.md・rules/openapi.md）のため計測から除外する。
 cover:
-	go test ./... -coverprofile=coverage.out -covermode=atomic
+	go test ./... -count=1 -coverprofile=coverage.out -covermode=atomic
 	@grep -Ev "db/generated|internal/interface/openapi" coverage.out > coverage.filtered.out
 	@go tool cover -func=coverage.filtered.out | tail -1
 	@COV=$$(go tool cover -func=coverage.filtered.out | tail -1 | awk '{print $$3}' | tr -d %); \

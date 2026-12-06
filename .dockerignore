@@ -1,0 +1,10 @@
+# 許可した物だけを送る（.env などを持ち込まない）
+*
+!go.mod
+!go.sum
+!cmd
+!config
+!db
+!internal
+!pkg
+**/.env*
