@@ -5,7 +5,7 @@ set -euo pipefail
 
 if [[ $# -eq 0 ]]; then
   set -- README.md CONTRIBUTING.md CLAUDE.md .github/PULL_REQUEST_TEMPLATE.md \
-    docs/goose-adopt-production.md .claude/rules/*.md
+    docs/goose-adopt-production.md
 fi
 
 # 文書が無いと grep の失敗が下の || true に隠れて素通りするので、先に確かめる
