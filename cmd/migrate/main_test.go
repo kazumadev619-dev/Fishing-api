@@ -187,6 +187,23 @@ func TestRun_適用済みにしたDBには起点を当てない(t *testing.T) {
 	assert.Equal(t, allVersions(t, db), versionRows(t, db))
 }
 
+// 起点より後の migration は、Down で起点まで戻してから上げ直せる（ADR 0007）。
+func TestMigrations_起点より後はupDownupで往復できる(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t, startPostgres(t))
+	provider, err := newProvider(db)
+	require.NoError(t, err)
+	_, err = provider.Up(ctx)
+	require.NoError(t, err)
+
+	_, err = provider.DownTo(ctx, 1)
+	require.NoError(t, err)
+	_, err = provider.Up(ctx)
+
+	require.NoError(t, err)
+	assert.Equal(t, allVersions(t, db), versionRows(t, db))
+}
+
 // 起点の Down は全部の表を消すことになるので、失敗させる。版も表も変わらない。
 func TestBaseline_Downは失敗して版も表も変わらない(t *testing.T) {
 	ctx := context.Background()

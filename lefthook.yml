@@ -14,3 +14,12 @@ pre-commit:
       glob: "*.go"
       run: golangci-lint run --fix --fast-only --no-config ./...
       stage_fixed: true
+
+    # 秘密情報の混入を止める。値は出力しない（--redact）
+    gitleaks:
+      run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --pre-commit --staged --redact --no-banner
+
+commit-msg:
+  commands:
+    format:
+      run: scripts/check-commit-msg.sh {1}

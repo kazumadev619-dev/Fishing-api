@@ -22,8 +22,7 @@ func newVerificationToken(email, token string) *entity.VerificationToken {
 }
 
 func TestVerificationTokenRepository_Create_FindByToken(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	repo := NewVerificationTokenRepository(db)
@@ -43,8 +42,7 @@ func TestVerificationTokenRepository_Create_FindByToken(t *testing.T) {
 }
 
 func TestVerificationTokenRepository_FindByToken_NotFound(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	repo := NewVerificationTokenRepository(db)
@@ -54,8 +52,7 @@ func TestVerificationTokenRepository_FindByToken_NotFound(t *testing.T) {
 }
 
 func TestVerificationTokenRepository_DeleteByEmail(t *testing.T) {
-	db, cleanup := setupTestDB(t)
-	defer cleanup()
+	db := setupTestDB(t)
 
 	ctx := context.Background()
 	repo := NewVerificationTokenRepository(db)

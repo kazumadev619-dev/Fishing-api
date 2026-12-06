@@ -103,8 +103,11 @@ func (m *MockJWTManager) ValidateRefreshToken(tokenStr string) (uuid.UUID, error
 func TestAuthUsecase_Login_WrongPassword(t *testing.T) {
 	userRepo := &MockUserRepository{}
 	tokenRepo := &MockVerificationTokenRepository{}
+	defer tokenRepo.AssertExpectations(t)
 	emailClient := &MockEmailClient{}
+	defer emailClient.AssertExpectations(t)
 	mockJWT := &MockJWTManager{}
+	defer mockJWT.AssertExpectations(t)
 
 	rawHash, err := bcrypt.GenerateFromPassword([]byte("correctpassword"), bcrypt.DefaultCost)
 	require.NoError(t, err)
@@ -131,8 +134,11 @@ func TestAuthUsecase_Login_WrongPassword(t *testing.T) {
 func TestAuthUsecase_Login_EmailNotVerified(t *testing.T) {
 	userRepo := &MockUserRepository{}
 	tokenRepo := &MockVerificationTokenRepository{}
+	defer tokenRepo.AssertExpectations(t)
 	emailClient := &MockEmailClient{}
+	defer emailClient.AssertExpectations(t)
 	mockJWT := &MockJWTManager{}
+	defer mockJWT.AssertExpectations(t)
 
 	rawHash, err := bcrypt.GenerateFromPassword([]byte("correctpassword"), bcrypt.DefaultCost)
 	require.NoError(t, err)
@@ -157,8 +163,11 @@ func TestAuthUsecase_Login_EmailNotVerified(t *testing.T) {
 func TestAuthUsecase_Register_DuplicateEmail(t *testing.T) {
 	userRepo := &MockUserRepository{}
 	tokenRepo := &MockVerificationTokenRepository{}
+	defer tokenRepo.AssertExpectations(t)
 	emailClient := &MockEmailClient{}
+	defer emailClient.AssertExpectations(t)
 	mockJWT := &MockJWTManager{}
+	defer mockJWT.AssertExpectations(t)
 
 	name := "Existing User"
 	existingUser := &entity.User{ID: uuid.New(), Email: "exists@example.com", Name: &name}
@@ -172,9 +181,12 @@ func TestAuthUsecase_Register_DuplicateEmail(t *testing.T) {
 
 func TestAuthUsecase_VerifyEmail_InvalidToken(t *testing.T) {
 	userRepo := &MockUserRepository{}
+	defer userRepo.AssertExpectations(t)
 	tokenRepo := &MockVerificationTokenRepository{}
 	emailClient := &MockEmailClient{}
+	defer emailClient.AssertExpectations(t)
 	mockJWT := &MockJWTManager{}
+	defer mockJWT.AssertExpectations(t)
 
 	tokenRepo.On("FindByToken", mock.Anything, "invalid-token").Return(nil, domain.ErrNotFound)
 
@@ -188,7 +200,9 @@ func TestAuthUsecase_VerifyEmail_Success(t *testing.T) {
 	userRepo := &MockUserRepository{}
 	tokenRepo := &MockVerificationTokenRepository{}
 	emailClient := &MockEmailClient{}
+	defer emailClient.AssertExpectations(t)
 	mockJWT := &MockJWTManager{}
+	defer mockJWT.AssertExpectations(t)
 
 	userID := uuid.New()
 	user := &entity.User{
@@ -219,9 +233,12 @@ func TestAuthUsecase_VerifyEmail_Success(t *testing.T) {
 
 func TestAuthUsecase_VerifyEmail_AlreadyVerified(t *testing.T) {
 	userRepo := &MockUserRepository{}
+	defer userRepo.AssertExpectations(t)
 	tokenRepo := &MockVerificationTokenRepository{}
 	emailClient := &MockEmailClient{}
+	defer emailClient.AssertExpectations(t)
 	mockJWT := &MockJWTManager{}
+	defer mockJWT.AssertExpectations(t)
 
 	verifiedAt := time.Now().Add(-1 * time.Hour)
 	user := &entity.User{
@@ -252,6 +269,7 @@ func TestAuthUsecase_Register_NewUser(t *testing.T) {
 	tokenRepo := &MockVerificationTokenRepository{}
 	emailClient := &MockEmailClient{}
 	mockJWT := &MockJWTManager{}
+	defer mockJWT.AssertExpectations(t)
 
 	userRepo.On("FindByEmail", mock.Anything, "new@example.com").Return(nil, domain.ErrNotFound)
 	name := "New User"
@@ -275,7 +293,9 @@ func TestAuthUsecase_Register_NewUser(t *testing.T) {
 func TestAuthUsecase_RefreshToken_Success(t *testing.T) {
 	userRepo := &MockUserRepository{}
 	tokenRepo := &MockVerificationTokenRepository{}
+	defer tokenRepo.AssertExpectations(t)
 	emailClient := &MockEmailClient{}
+	defer emailClient.AssertExpectations(t)
 	mockJWT := &MockJWTManager{}
 
 	userID := uuid.New()
@@ -297,8 +317,11 @@ func TestAuthUsecase_RefreshToken_Success(t *testing.T) {
 
 func TestAuthUsecase_RefreshToken_InvalidToken(t *testing.T) {
 	userRepo := &MockUserRepository{}
+	defer userRepo.AssertExpectations(t)
 	tokenRepo := &MockVerificationTokenRepository{}
+	defer tokenRepo.AssertExpectations(t)
 	emailClient := &MockEmailClient{}
+	defer emailClient.AssertExpectations(t)
 	mockJWT := &MockJWTManager{}
 
 	mockJWT.On("ValidateRefreshToken", "bad-token").Return(uuid.Nil, errors.New("invalid"))

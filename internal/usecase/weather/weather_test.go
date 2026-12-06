@@ -94,6 +94,7 @@ func TestGetCurrent_CacheHit(t *testing.T) {
 
 func TestGetForecast_CacheMissThenHit(t *testing.T) {
 	api, cache := &MockWeatherAPI{}, &MockCache{}
+	defer cache.AssertExpectations(t)
 	key := "weather:forecast:metric:35.6762:139.6503"
 	raw := json.RawMessage(`{"cod":"200","list":[]}`)
 	cache.On("Get", mock.Anything, key).Return(nil, nil).Once()

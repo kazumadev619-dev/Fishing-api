@@ -17,8 +17,8 @@ import (
 )
 
 // setupTestDB は testcontainers で PostgreSQL を起動し、goose で migration を当てた
-// *sql.DB と後始末用のクリーンアップ関数を返すのだ。
-func setupTestDB(t *testing.T) (*sql.DB, func()) {
+// *sql.DB を返すのだ。後始末は t.Cleanup に登録するのだ。
+func setupTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	ctx := context.Background()
 
@@ -33,6 +33,11 @@ func setupTestDB(t *testing.T) (*sql.DB, func()) {
 		),
 	)
 	require.NoError(t, err)
+	t.Cleanup(func() {
+		if err := container.Terminate(ctx); err != nil {
+			t.Logf("failed to terminate test container: %v", err)
+		}
+	})
 
 	connStr, err := container.ConnectionString(ctx, "sslmode=disable")
 	require.NoError(t, err)
@@ -47,12 +52,8 @@ func setupTestDB(t *testing.T) (*sql.DB, func()) {
 	require.NoError(t, goose.SetDialect("postgres"))
 	require.NoError(t, goose.UpContext(ctx, db, "."))
 
-	return db, func() {
-		db.Close()
-		if err := container.Terminate(ctx); err != nil {
-			t.Logf("failed to terminate test container: %v", err)
-		}
-	}
+	t.Cleanup(func() { db.Close() })
+	return db
 }
 
 // seedLocation は locations テーブルに直接 1 件挿入し、その ID を返すのだ。

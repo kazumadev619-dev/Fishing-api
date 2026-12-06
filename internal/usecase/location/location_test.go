@@ -93,6 +93,7 @@ func TestSearch_CacheMiss(t *testing.T) {
 func TestSearch_CacheHit(t *testing.T) {
 	ctx := context.Background()
 	mockAPI := &MockMapsAPI{}
+	defer mockAPI.AssertExpectations(t)
 	mockCache := &MockCache{}
 
 	query := "大阪湾"
