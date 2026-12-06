@@ -10,11 +10,11 @@
 | 言語 | Go 1.26 |
 | フレームワーク | Gin v1.12 |
 | DB | PostgreSQL 17（Neon マネージドクラウド） |
-| DB アクセス | sqlc + pgx/v5（接続文字列に `sslmode=require` 必須） |
+| DB アクセス | sqlc + pgx/v5（接続文字列に TLS 必須。デプロイの接続文字列は `sslmode=verify-full`、[ADR 0009](docs/adr/0009-phase4-deployment-and-internal-token.md)） |
 | キャッシュ | Redis 7（k3s Pod + ClusterIP Service） |
 | 認証 | 移行の最後の段までは Next（Auth.js）が持つ。Next から Go へは署名した短命の内部トークンで user.id を渡す（[ADR 0006](docs/adr/0006-incremental-migration-via-nextjs-bff.md)）。Go の JWT・登録・ログインは最後の段で作り直す |
 | デプロイ先 | Raspberry Pi 5 + k3s + Cloudflare Tunnel |
-| CI/CD | GitHub Actions → GHCR（linux/arm64）→ kubectl rolling deploy |
+| CI/CD | GitHub Actions → GHCR（linux/arm64、cosign 署名）。適用はクラスタ内の Flux（デプロイは未実装） |
 | ドメイン | `fishing.kazuma-lab.com` |
 
 > 主要な設計判断（Neon 採用 / Redis on k3s / sqlc+pgx / クリーンアーキテクチャ / Next を BFF にした段階移行 / スキーマの正と goose）の経緯は [`docs/adr/`](docs/adr/) を参照。
@@ -55,30 +55,30 @@ usecase/           ビジネスロジック
 infrastructure/    DB・外部API実装
 interface/         HTTPハンドラー・ミドルウェア・OpenAPI生成コード
 pkg/               JWT・バリデーター
-db/                sqlc スキーマ・クエリ
+db/                goose の migration・sqlc クエリ・生成コード
 ```
 
 ## デプロイ構成
 
+決定した形で、まだ実装していない（[ADR 0009](docs/adr/0009-phase4-deployment-and-internal-token.md)）。
+
 ```
-[GitHub push to main]
+[Fishing-api の main]
       ↓
-[GitHub Actions] CI（test + lint）
+[GitHub Actions] linux/arm64 イメージを build → GHCR に push → cosign 署名
       ↓
-[Docker buildx] linux/arm64 イメージビルド
+[fishing-infra の workflow] 署名を確かめ、digest を更新する PR を作る
       ↓
-[GHCR] ghcr.io/kazumadev619-dev/fishing-api:sha-xxxxx
+[fishing-infra の main] オーナーがマージ（承認）
       ↓
-[Cloudflare Tunnel] k3s API アクセス
-      ↓
-[kubectl] Raspberry Pi k3s ローリングデプロイ
+[Flux（k3s の中）] Secret → db-migrate の Job → Deployment の順に適用
 ```
 
 - **PostgreSQL**: Neon（マネージドクラウド）
 - **Redis**: k3s Pod（ClusterIP Service）— キャッシュ用途のみなのでデータ消失時は再取得で対応
 - **アプリ**: k3s Pod
 - **ルーティング**: Traefik Ingress は `/*` → Next.js のまま。Next の Route Handler と `/dashboard` が Go を呼ぶ（Next が BFF。[ADR 0006](docs/adr/0006-incremental-migration-via-nextjs-bff.md)）
-- **フロントエンド → バックエンド通信**: ブラウザからは Cloudflare 経由、Next.js SSR からは ClusterIP 直通（`fishing-api-service:8080`）
+- **フロントエンド → バックエンド通信**: ブラウザは Go を直接呼ばない。Next がクラスタの中から ClusterIP の Service `fishing-api`（80 → 8080）を呼ぶ
 
 ## ローカル開発
 
@@ -108,6 +108,7 @@ make run         # 開発サーバー起動（:8080）
 make test        # 全テスト実行
 make lint        # Lint チェック
 make sqlc-gen    # sqlc コード再生成
+make migrate     # DB に migration を適用（DATABASE_URL_DIRECT）
 make openapi-gen # OpenAPI 仕様（api/openapi.yaml）から Go コード再生成
 make docker-up   # DB・Redis 起動
 make docker-down # DB・Redis 停止

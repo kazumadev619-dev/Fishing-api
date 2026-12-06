@@ -89,11 +89,11 @@ type Port struct {
 	ID             uuid.UUID
 	Name           string
 	PrefectureCode string
-	PrefectureName sql.NullString
 	PortCode       string
 	Latitude       sql.NullFloat64
 	Longitude      sql.NullFloat64
 	CreatedAt      time.Time
+	PrefectureName sql.NullString
 }
 
 type User struct {

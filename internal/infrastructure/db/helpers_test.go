@@ -3,19 +3,20 @@ package db
 import (
 	"context"
 	"database/sql"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/kazumadev619-dev/fishing-api/db/migrations"
+	"github.com/pressly/goose/v3"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// setupTestDB は testcontainers で PostgreSQL を起動し、schema.sql を適用した
+// setupTestDB は testcontainers で PostgreSQL を起動し、goose で migration を当てた
 // *sql.DB と後始末用のクリーンアップ関数を返すのだ。
 func setupTestDB(t *testing.T) (*sql.DB, func()) {
 	t.Helper()
@@ -41,11 +42,10 @@ func setupTestDB(t *testing.T) (*sql.DB, func()) {
 
 	db := stdlib.OpenDBFromPool(pool)
 
-	// Apply schema
-	schema, err := os.ReadFile("../../../db/schema.sql")
-	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, string(schema))
-	require.NoError(t, err)
+	goose.SetBaseFS(migrations.FS)
+	goose.SetLogger(goose.NopLogger())
+	require.NoError(t, goose.SetDialect("postgres"))
+	require.NoError(t, goose.UpContext(ctx, db, "."))
 
 	return db, func() {
 		db.Close()

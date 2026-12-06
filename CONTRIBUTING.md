@@ -118,8 +118,7 @@ interface/           インターフェース層（HTTP ハンドラー・ミド
   middleware/        JWT 認証ミドルウェア
   router/            ルーティング定義
 pkg/                 共通パッケージ（JWT・バリデーター）
-db/                  スキーマ・sqlc クエリ・生成コード
-k8s/                 Kubernetes マニフェスト（Traefik Ingress）
+db/                  goose の migration・sqlc クエリ・生成コード
 ```
 
 ## PR のルール
