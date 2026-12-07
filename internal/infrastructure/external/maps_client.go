@@ -46,8 +46,7 @@ type geocodeResponse struct {
 			Types     []string `json:"types"`
 		} `json:"address_components"`
 	} `json:"results"`
-	Status       string `json:"status"`
-	ErrorMessage string `json:"error_message"`
+	Status string `json:"status"`
 }
 
 func (c *MapsClient) SearchLocations(ctx context.Context, query string, limit int) ([]*entity.LocationSearchResult, error) {
@@ -58,14 +57,14 @@ func (c *MapsClient) SearchLocations(ctx context.Context, query string, limit in
 
 	apiURL := fmt.Sprintf("%s/maps/api/geocode/json?%s", c.baseURL, params.Encode())
 
-	// 注意: URL には API キー (`key=...`) が入るので、ログにもエラーにも含めない（getJSON が外す）。
+	// 注意: URL には API キー (`key=...`) と検索語 (`address=...`) が入るので、ログにもエラーにも含めない（getJSON が外す）。
 	var data geocodeResponse
 	if err := c.fetch.getJSON(ctx, apiURL, &data); err != nil {
 		return nil, fmt.Errorf("maps API: %w", err)
 	}
 
 	if data.Status != "OK" && data.Status != "ZERO_RESULTS" {
-		return nil, fmt.Errorf("maps API: %w", geocodeError(data.Status, data.ErrorMessage))
+		return nil, fmt.Errorf("maps API: %w", geocodeError(data.Status))
 	}
 
 	results := make([]*entity.LocationSearchResult, 0, min(len(data.Results), limit))
@@ -99,8 +98,9 @@ func (c *MapsClient) SearchLocations(ctx context.Context, query string, limit in
 }
 
 // geocodeError は Geocoding の status を分類する（Next の createGeocodingApiError と同じ）。
-func geocodeError(status, message string) *domain.UpstreamError {
-	err := fmt.Errorf("geocoding status %s: %s", status, message)
+// error_message は検索語を含みうるので、読まない。
+func geocodeError(status string) *domain.UpstreamError {
+	err := fmt.Errorf("geocoding status %s", status)
 	switch status {
 	case "OVER_QUERY_LIMIT":
 		return &domain.UpstreamError{Kind: domain.UpstreamRateLimited, Err: err}

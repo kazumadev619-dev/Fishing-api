@@ -2,6 +2,7 @@ package location
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,7 +52,8 @@ func (u *LocationUsecase) Search(ctx context.Context, query string, limit int) (
 	if !strings.Contains(strings.ToLower(scoped), "japan") && !strings.Contains(scoped, "日本") {
 		scoped += ", Japan"
 	}
-	key := fmt.Sprintf("location:limit:%d:query:%s", limit, scoped)
+	// 検索語をキーに入れない（Redis のエラー文や MONITOR に出さない）。
+	key := fmt.Sprintf("location:limit:%d:query:%x", limit, sha256.Sum256([]byte(scoped)))
 
 	cached, _ := u.cache.Get(ctx, key) //nolint:errcheck // cache miss is acceptable
 	if cached != nil {
@@ -63,7 +65,7 @@ func (u *LocationUsecase) Search(ctx context.Context, query string, limit int) (
 
 	results, err := u.mapsAPI.SearchLocations(ctx, scoped, limit)
 	if err != nil {
-		return nil, false, fmt.Errorf("searching locations for query %q: %w", query, err)
+		return nil, false, fmt.Errorf("searching locations: %w", err)
 	}
 
 	if b, err := json.Marshal(results); err == nil {

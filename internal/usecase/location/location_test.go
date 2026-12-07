@@ -2,7 +2,9 @@ package location
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -38,7 +40,7 @@ func (c *memCache) Set(_ context.Context, key string, value []byte, ttl time.Dur
 	return nil
 }
 
-// 上流に送る語とキャッシュのキーは Next の src/lib/locationService.ts と同じ形。
+// 上流に送る語は Next の src/lib/locationService.ts と同じ形。キャッシュのキーは語をハッシュにする。
 func TestSearch_ScopesQueryToJapan(t *testing.T) {
 	tests := []struct{ query, want string }{
 		{"東京湾", "東京湾, Japan"},
@@ -51,7 +53,8 @@ func TestSearch_ScopesQueryToJapan(t *testing.T) {
 		_, _, err := NewLocationUsecase(maps, cache).Search(context.Background(), tt.query, 10)
 		require.NoError(t, err)
 		assert.Equal(t, []string{tt.want}, maps.queries)
-		assert.Equal(t, map[string]time.Duration{"location:limit:10:query:" + tt.want: time.Hour}, cache.ttls)
+		key := fmt.Sprintf("location:limit:10:query:%x", sha256.Sum256([]byte(tt.want)))
+		assert.Equal(t, map[string]time.Duration{key: time.Hour}, cache.ttls)
 	}
 }
 
@@ -82,4 +85,13 @@ func TestSearch_Errors(t *testing.T) {
 	_, _, err = NewLocationUsecase(maps, cache).Search(context.Background(), " 海 ", 10)
 	require.Error(t, err)
 	assert.Empty(t, maps.queries)
+}
+
+func TestSearch_ErrorOmitsSearchTerm(t *testing.T) {
+	upstream := errors.New("upstream down")
+
+	_, _, err := NewLocationUsecase(&stubMaps{err: upstream}, newMemCache()).Search(context.Background(), "dummyplace", 10)
+
+	require.ErrorIs(t, err, upstream)
+	assert.NotContains(t, err.Error(), "dummyplace")
 }

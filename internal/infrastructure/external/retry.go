@@ -46,7 +46,7 @@ func newFetcher(c *http.Client) *fetcher {
 }
 
 // getJSON は rawURL を GET し、本文を out に読む。
-// rawURL には API キーが入りうるので、エラーにもログにも URL を含めない。
+// rawURL には API キーと検索語が入りうるので、エラーにもログにも URL を含めない。
 func (f *fetcher) getJSON(ctx context.Context, rawURL string, out any) error {
 	var lastErr *domain.UpstreamError
 	for attempt := 0; attempt <= maxRetries; attempt++ {
@@ -119,6 +119,10 @@ func classifyStatus(status int, body []byte, u *url.URL) error {
 		return nil
 	}
 	msg := redact(string(body), u) // 切り詰める前に伏せる（途中で切れたキーは一致しない）
+	// 上流は検索語を言い換えて書き戻しうる（一部だけ、別のエンコード）ので、置き換えに頼らず本文ごと捨てる。
+	if u.Query().Has(userTextParam) {
+		msg = "(body omitted)"
+	}
 	e := &domain.UpstreamError{
 		StatusCode: status,
 		Retryable:  slices.Contains(retryableStatuses, status),

@@ -15,6 +15,8 @@ import (
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 func TestNew_LogsAndSpansOmitQuery(t *testing.T) {
@@ -64,6 +66,39 @@ func TestNew_LogsAndSpansOmitQuery(t *testing.T) {
 			for _, a := range ended[0].Attributes() {
 				assert.NotContains(t, a.Value.String(), dummy)
 			}
+		})
+	}
+}
+
+func TestNew_AccessLogTraceID(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprintf("otel enabled=%t", enabled), func(t *testing.T) {
+			var logs bytes.Buffer
+			out := gin.DefaultWriter
+			t.Cleanup(func() { gin.DefaultWriter = out })
+			gin.DefaultWriter = &logs
+
+			spans, prev := tracetest.NewSpanRecorder(), otel.GetTracerProvider()
+			t.Cleanup(func() { otel.SetTracerProvider(prev) })
+			// 無効のときは setupTelemetry が何も設定しない。他のテストの設定が残るので、既定と同じ noop にする。
+			var tp trace.TracerProvider = noop.NewTracerProvider()
+			if enabled {
+				tp = sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans))
+			}
+			otel.SetTracerProvider(tp)
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health?q=dummyplace", nil)
+			req.Header.Set("Traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+			buildRouter().ServeHTTP(httptest.NewRecorder(), req)
+
+			line := logs.String()
+			assert.NotContains(t, line, "dummyplace")
+			if !enabled {
+				assert.Regexp(t, `^\[GIN\] .*"/health"\n$`, line)
+				return
+			}
+			require.Len(t, spans.Ended(), 1)
+			assert.Regexp(t, `^\[GIN\] .*"/health" trace_id=`+spans.Ended()[0].SpanContext().TraceID().String()+`\n$`, line)
 		})
 	}
 }
