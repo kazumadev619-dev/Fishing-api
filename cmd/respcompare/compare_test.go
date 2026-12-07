@@ -5,8 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -103,8 +106,8 @@ func TestCheckBase(t *testing.T) {
 	}
 	for _, ng := range []string{"https://example.com", "http://192.168.1.5:3000", "http://localhost.evil.com", "ftp://localhost", "localhost:3000"} {
 		assert.Error(t, checkBase(ng, false), ng)
-		assert.NoError(t, checkBase("http://192.168.1.5:3000", true))
 	}
+	assert.NoError(t, checkBase("http://192.168.1.5:3000", true))
 }
 
 func TestValidate_RejectsSecretHeaders(t *testing.T) {
@@ -167,4 +170,91 @@ func TestShippedCasesLoad(t *testing.T) {
 	cfg, err := loadConfig("cases.json")
 	require.NoError(t, err)
 	assert.NotEmpty(t, cfg.Cases)
+}
+
+func TestRun_RedirectIsNotFollowed(t *testing.T) {
+	var targetHit atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { targetHit.Store(true) }))
+	defer target.Close()
+	redir := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer redir.Close()
+	b := serve(200, "", `{}`)
+	defer b.Close()
+	res := Run(context.Background(), testConfig(), Options{Next: redir.URL, Go: b.URL, Parallel: 1})
+	assert.Contains(t, strings.Join(res[0].Diffs, "\n"), "status: next=302 go=200")
+	assert.False(t, targetHit.Load())
+}
+
+func TestRun_ConnectionErrorHasNoQueryValue(t *testing.T) {
+	cfg := testConfig()
+	cfg.Cases[0].Query = map[string]string{"lat": "12345"}
+	a := serve(200, "", `{}`)
+	defer a.Close()
+	res := Run(context.Background(), cfg, Options{Next: a.URL, Go: "http://127.0.0.1:1", Parallel: 1})
+	require.Len(t, res[0].Diffs, 1)
+	assert.Contains(t, res[0].Diffs[0], "request failed")
+	assert.NotContains(t, res[0].Diffs[0], "12345")
+}
+
+func TestRun_BodyOverLimitIsRequestFailure(t *testing.T) {
+	big := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("a", maxBodyBytes+1)))
+	}))
+	defer big.Close()
+	b := serve(200, "", `{}`)
+	defer b.Close()
+	res := Run(context.Background(), testConfig(), Options{Next: big.URL, Go: b.URL, Parallel: 1})
+	require.Len(t, res[0].Diffs, 1)
+	assert.Contains(t, res[0].Diffs[0], "next: request failed: body too large")
+}
+
+func TestRun_InFlightNeverExceedsMaxParallel(t *testing.T) {
+	var cur, peak atomic.Int32
+	a := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := cur.Add(1)
+		defer cur.Add(-1)
+		for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+		}
+		time.Sleep(30 * time.Millisecond)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer a.Close()
+	b := serve(200, "", `{}`)
+	defer b.Close()
+	cfg := testConfig()
+	cfg.Cases = nil
+	for i := range maxParallel * 3 {
+		cfg.Cases = append(cfg.Cases, Case{Name: strconv.Itoa(i), Route: "tide", Path: "/p"})
+	}
+	Run(context.Background(), cfg, Options{Next: a.URL, Go: b.URL, Parallel: 100})
+	assert.LessOrEqual(t, int(peak.Load()), maxParallel)
+	assert.Positive(t, peak.Load())
+}
+
+func TestRun_RouteFlag(t *testing.T) {
+	a := serve(200, "x", `{}`)
+	defer a.Close()
+	cfgPath := t.TempDir() + "/c.json"
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`{"cases":[{"name":"n","route":"tide","path":"/p"}]}`), 0o600))
+	var out, errOut strings.Builder
+	base := []string{"-config", cfgPath, "-next", a.URL, "-go", a.URL}
+	assert.Equal(t, 0, run(append(base, "-route", " tide , scores "), &out, &errOut))
+	assert.Equal(t, 2, run(append(base, "-route", "tide,wether"), &out, &errOut))
+	assert.Contains(t, errOut.String(), "wether")
+}
+
+func TestRun_EmptyTokenEnvIsAnError(t *testing.T) {
+	a := serve(200, "x", `{}`)
+	defer a.Close()
+	cfgPath := t.TempDir() + "/c.json"
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`{"cases":[{"name":"n","route":"tide","path":"/p"}]}`), 0o600))
+	t.Setenv("RESPCOMPARE_EMPTY", "")
+	var out, errOut strings.Builder
+	for _, name := range []string{"RESPCOMPARE_EMPTY", "RESPCOMPARE_UNSET_XYZ"} {
+		assert.Equal(t, 2, run([]string{"-config", cfgPath, "-next", a.URL, "-go", a.URL, "-go-token-env", name}, &out, &errOut), name)
+		assert.Contains(t, errOut.String(), name)
+	}
+	assert.Empty(t, out.String())
 }

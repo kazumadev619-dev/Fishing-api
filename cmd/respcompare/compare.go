@@ -171,9 +171,12 @@ func fetch(ctx context.Context, base, token string, c Case, headers []string) (r
 		return response{}, errors.New(redactURL(err)) // url.Error は URL（クエリ）を含むので、種類だけ残す
 	}
 	defer res.Body.Close() //nolint:errcheck // 読み終えた本文の close 失敗は結果に影響しない
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxBodyBytes))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxBodyBytes+1))
 	if err != nil {
 		return response{}, fmt.Errorf("read body: %w", err)
+	}
+	if len(raw) > maxBodyBytes {
+		return response{}, errors.New("body too large")
 	}
 	out := response{Status: res.StatusCode, Header: map[string]string{}}
 	for _, h := range headers {

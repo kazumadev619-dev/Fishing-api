@@ -9,8 +9,11 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 )
+
+var knownRoutes = []string{"weather", "tide", "scores"}
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
@@ -36,7 +39,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err.Error())
 	}
-	cfg = cfg.filter(strings.Split(*routes, ","))
+	names := strings.Split(*routes, ",")
+	for i, n := range names {
+		names[i] = strings.TrimSpace(n)
+		if !slices.Contains(knownRoutes, names[i]) {
+			return fail(stderr, fmt.Sprintf("unknown route %q (weather, tide, scores)", names[i]))
+		}
+	}
+	cfg = cfg.filter(names)
 	if len(cfg.Cases) == 0 {
 		return fail(stderr, "no cases for the given -route")
 	}
@@ -44,7 +54,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	var token string
 	if *tokenEnv != "" {
-		token = os.Getenv(*tokenEnv)
+		if token = os.Getenv(*tokenEnv); token == "" {
+			return fail(stderr, "env var "+*tokenEnv+" is empty or unset")
+		}
 	}
 	return report(stdout, Run(ctx, cfg, Options{Next: *next, Go: *goURL, GoToken: token, Parallel: *parallel}))
 }
