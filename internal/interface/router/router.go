@@ -12,6 +12,7 @@ type Handlers struct {
 	Weather  *handler.WeatherHandler
 	Tide     *handler.TideHandler
 	Score    *handler.ScoreHandler
+	Port     *handler.PortHandler
 	Location *handler.LocationHandler
 	Favorite *handler.FavoriteHandler
 }
@@ -22,9 +23,9 @@ func New(handlers *Handlers, jwtManager *jwtutil.Manager, internalTokenSecret st
 	r.Use(gin.Recovery())
 
 	r.GET("/health", handler.HealthCheck)
-	// weather・tide・scores は Next が中継するルート。内部トークンはクエリの検証より先に確かめる。
+	// weather・tide・scores・ports は Next が中継するルート。内部トークンはクエリの検証より先に確かめる。
 	relay := r.Group("", middleware.InternalToken(internalTokenSecret))
-	handler.RegisterOpenAPI(relay, handlers.Weather, handlers.Tide, handlers.Score)
+	handler.RegisterOpenAPI(relay, handlers.Weather, handlers.Tide, handlers.Score, handlers.Port)
 
 	api := r.Group("/api")
 	{

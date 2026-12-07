@@ -24,6 +24,7 @@ import (
 	"github.com/kazumadev619-dev/fishing-api/internal/usecase/auth"
 	"github.com/kazumadev619-dev/fishing-api/internal/usecase/favorite"
 	"github.com/kazumadev619-dev/fishing-api/internal/usecase/location"
+	"github.com/kazumadev619-dev/fishing-api/internal/usecase/port"
 	"github.com/kazumadev619-dev/fishing-api/internal/usecase/score"
 	"github.com/kazumadev619-dev/fishing-api/internal/usecase/tide"
 	"github.com/kazumadev619-dev/fishing-api/internal/usecase/weather"
@@ -79,6 +80,7 @@ func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) *
 	userRepo := infradb.NewUserRepository(db)
 	tokenRepo := infradb.NewVerificationTokenRepository(db)
 	favoriteRepo := infradb.NewFavoriteRepository(db)
+	portRepo := infradb.NewPortRepository(db)
 
 	// External clients
 	weatherClient := external.NewWeatherClient(cfg.External.OpenWeatherAPIKey)
@@ -92,6 +94,7 @@ func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) *
 	tideUC := tide.NewTideUsecase(tideClient, cacheClient)
 	scoreUC := score.NewScoreUsecase(weatherUC, tideUC, cacheClient, scoreTimeout)
 	locationUC := location.NewLocationUsecase(mapsClient, cacheClient)
+	portUC := port.NewPortUsecase(portRepo)
 	favoriteUC := favorite.NewFavoriteUsecase(favoriteRepo)
 
 	// Handlers
@@ -100,6 +103,7 @@ func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) *
 		Weather:  handler.NewWeatherHandler(weatherUC, cfg.External.OpenWeatherAPIKey != ""),
 		Tide:     handler.NewTideHandler(tideUC),
 		Score:    handler.NewScoreHandler(scoreUC, cfg.External.OpenWeatherAPIKey != ""),
+		Port:     handler.NewPortHandler(portUC),
 		Location: handler.NewLocationHandler(locationUC),
 		Favorite: handler.NewFavoriteHandler(favoriteUC),
 	}
