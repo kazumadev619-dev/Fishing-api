@@ -61,7 +61,7 @@ func (a *jwtManagerAdapter) ValidateRefreshToken(tokenStr string) (uuid.UUID, er
 }
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger := slog.New(traceHandler{slog.NewJSONHandler(os.Stdout, nil)})
 	slog.SetDefault(logger)
 
 	if err := run(); err != nil {
@@ -119,6 +119,12 @@ func run() error {
 		os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(ctx, stop)
+
+	shutdownTelemetry, err := setupTelemetry(ctx)
+	if err != nil {
+		return fmt.Errorf("setting up telemetry: %w", err)
+	}
+	defer flushTelemetry(ctx, shutdownTelemetry)
 
 	pool, err := infradb.NewPool(ctx, cfg.Database.URL)
 	if err != nil {

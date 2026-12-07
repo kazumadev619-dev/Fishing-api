@@ -18,6 +18,7 @@ type Handlers struct {
 
 func New(handlers *Handlers, jwtManager *jwtutil.Manager, internalTokenSecret string) *gin.Engine {
 	r := gin.New()
+	r.Use(middleware.Tracing()...)
 	r.Use(gin.Logger())
 	r.Use(gin.Recovery())
 
