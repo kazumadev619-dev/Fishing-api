@@ -145,7 +145,7 @@ func run() error {
 
 	cacheClient, err := cache.NewCacheClient(ctx, cfg.Redis.URL)
 	if err != nil {
-		return fmt.Errorf("connecting to redis: %w", err)
+		return fmt.Errorf("creating redis client: %w", err)
 	}
 
 	r := newRouter(cfg, db, cacheClient)
