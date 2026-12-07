@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -13,16 +14,24 @@ type CacheClient struct {
 	client *redis.Client
 }
 
+// pingTimeout は起動時の確認の期限。再試行はここで打ち切る。通信中の 1 回は go-redis の期限まで待つので、合計で 5 秒ほどになりうる。
+const pingTimeout = 3 * time.Second
+
+// NewCacheClient は Redis に繋がらなくても警告だけを出して client を返す（キャッシュなしで動く。#30）。
+// エラーにするのは URL が読めないときだけ。
 func NewCacheClient(ctx context.Context, redisURL string) (*CacheClient, error) {
 	opts, err := redis.ParseURL(redisURL)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse redis URL: %w", err)
+		// 元のエラーは URL（パスワードを含む）を持つことがあるので、包まない。
+		return nil, errors.New("failed to parse redis URL")
 	}
 
 	client := redis.NewClient(opts)
 
-	if err := client.Ping(ctx).Err(); err != nil {
-		return nil, fmt.Errorf("failed to connect to redis: %w", err)
+	pingCtx, cancel := context.WithTimeout(ctx, pingTimeout)
+	defer cancel()
+	if err := client.Ping(pingCtx).Err(); err != nil {
+		slog.WarnContext(ctx, "redis is unreachable, continuing without cache", "error", err)
 	}
 
 	return &CacheClient{client: client}, nil

@@ -75,7 +75,7 @@ Fishing-api のマニフェストは fishing-infra の `apps/fishing-api/` に�
 | 3 | `fishing-api` | Deployment、Service、NetworkPolicy、ConfigMap |
 
 - migration が終わって Job の段が Ready になるまで、次の段は適用されない。
-- Go の db-check の Job は置かない。Go の起動時の DB と Redis への ping が同じ役目をする。
+- Go の db-check の Job は置かない。Go の起動時の DB への ping が同じ役目をする。Redis に繋がらないときは、警告のログを出して起動を続ける（キャッシュなしで動く。2026-12-07 に決定、[#30](https://github.com/kazumadev619-dev/Fishing-api/issues/30)）。
 - Job 名は Next の `db-migrate`・`db-check` と分ける（例: `fishing-api-db-migrate`）。`activeDeadlineSeconds` は600以上にし、段の `timeout` はそれより長くする。
 - Job には `kustomize.toolkit.fluxcd.io/force: enabled` を付け、`ttlSecondsAfterFinished` は付けない。
 - ConfigMap は `configMapGenerator` で作り、prune の対象から外す。使われなくなったものはオーナーが手で消す。
