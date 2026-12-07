@@ -37,7 +37,7 @@ func main() {
 	if *checkOnly {
 		os.Exit(checkURL(os.Getenv, logger))
 	}
-	os.Exit(run(context.Background(), os.Getenv, logger)) //nolint:forbidigo // プロセスの起点
+	os.Exit(run(context.Background(), os.Getenv, logger))
 }
 
 // run は migration を当て、終了コードを返すのだ。

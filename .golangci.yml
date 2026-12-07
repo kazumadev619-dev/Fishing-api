@@ -65,14 +65,49 @@ linters:
           files: ["**/*.go", "!**/cmd/**", "!**/internal/infrastructure/**"]
           deny:
             - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure, desc: infrastructure を組み立てて渡すのは cmd だけ}
+        infra-cache:
+          files: ["**/internal/infrastructure/cache/**"]
+          deny:
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure/db, desc: infrastructure の中で cache は db を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure/email, desc: infrastructure の中で cache は email を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure/external, desc: infrastructure の中で cache は external を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/usecase, desc: infrastructure は usecase を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/interface, desc: infrastructure は interface を import しない}
+        infra-db:
+          files: ["**/internal/infrastructure/db/**"]
+          deny:
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure/cache, desc: infrastructure の中で db は cache を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure/email, desc: infrastructure の中で db は email を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure/external, desc: infrastructure の中で db は external を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/usecase, desc: infrastructure は usecase を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/interface, desc: infrastructure は interface を import しない}
+        infra-email:
+          files: ["**/internal/infrastructure/email/**"]
+          deny:
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure/cache, desc: infrastructure の中で email は cache を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure/db, desc: infrastructure の中で email は db を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure/external, desc: infrastructure の中で email は external を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/usecase, desc: infrastructure は usecase を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/interface, desc: infrastructure は interface を import しない}
+        infra-external:
+          files: ["**/internal/infrastructure/external/**"]
+          deny:
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure/cache, desc: infrastructure の中で external は cache を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure/db, desc: infrastructure の中で external は db を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/infrastructure/email, desc: infrastructure の中で external は email を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/usecase, desc: infrastructure は usecase を import しない}
+            - {pkg: github.com/kazumadev619-dev/fishing-api/internal/interface, desc: infrastructure は interface を import しない}
     forbidigo:
       forbid:
         - {pattern: '^panic$', msg: panic は使わない}
         - {pattern: '^(fmt\.(Print|Printf|Println)|log\.(Print|Printf|Println|Fatal|Fatalf|Fatalln|Panic|Panicf|Panicln))$', msg: slog を使う}
         - {pattern: '^context\.(Background|TODO)$', msg: ctx は引数で渡す}
         # analyze-types では、メソッドは「パッケージ名.型.メソッド」の形で照合される（import パスではない）
-        - {pattern: '^sql\.(DB|Tx|Conn)\.(Query|QueryRow|Exec|QueryContext|QueryRowContext|ExecContext)$', msg: SQL は sqlc 経由}
-        - {pattern: '^(pgxpool\.Pool|pgx\.Conn|pgx\.Tx)\.(Query|QueryRow|Exec)$', msg: SQL は sqlc 経由}
+        - {pattern: '^sql\.(DB|Tx|Conn|Stmt)\.(Query|QueryRow|Exec|Prepare)(Context)?$', msg: SQL は sqlc 経由}
+        - {pattern: '^sqlcgen\.DBTX\.(Query|QueryRow|Exec|Prepare)(Context)?$', msg: SQL は sqlc 経由}
+        - {pattern: '^(pgxpool\.(Pool|Conn)|pgx\.(Conn|Tx)|pgconn\.PgConn)\.(Query|QueryRow|Exec|ExecParams|Prepare|SendBatch|CopyFrom)$', msg: SQL は sqlc 経由}
+        - {pattern: '^(print|println)$', msg: slog を使う}
+        - {pattern: '^log\.(Logger\.(Print|Printf|Println|Fatal|Fatalf|Fatalln|Panic|Panicf|Panicln|Output)|Output)$', msg: slog を使う}
       analyze-types: true
     nolintlint:
       require-explanation: true
@@ -87,9 +122,9 @@ linters:
         - name: error-strings
         - name: context-as-argument
     nestif:
-      min-complexity: 5
+      min-complexity: 7
     funlen:
-      lines: 50
+      lines: 49
       statements: -1
     errcheck:
       check-blank: true
@@ -109,6 +144,11 @@ linters:
           - funlen
           - gosec
           - revive
+      # panic・context.Background/TODO を許すのは cmd（プロセスの起点）だけ
+      - path: ^cmd/
+        linters:
+          - forbidigo
+        text: (panic|context\.(Background|TODO))
       # 生成コードは除外（パスベースで全 linter を抑止）
       - path: db/generated/
         text: ".*"

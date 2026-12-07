@@ -12,8 +12,13 @@ pre-commit:
 
     golangci-lint:
       glob: "*.go"
-      # --fix は gofumpt・goimports も動かし、ステージ外のファイルまで書き換えるので付けない
-      run: golangci-lint run --fast-only ./...
+      # --fix は gofumpt・goimports も動かし、ステージ外のファイルまで書き換えるので付けない。
+      # ステージした差分の行だけを報告し、ステージしていないファイルの指摘では止めない
+      run: |
+        patch=$(mktemp)
+        trap 'rm -f "$patch"' EXIT
+        git diff --cached -U0 --no-color > "$patch"
+        golangci-lint run --fast-only --new-from-patch="$patch" ./...
 
     # 秘密情報の混入を止める。値は出力しない（--redact）
     gitleaks:

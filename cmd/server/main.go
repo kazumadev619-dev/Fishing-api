@@ -115,7 +115,7 @@ func run() error {
 
 	// SIGTERM（k8s のロールアウト）か SIGINT で ctx を取り消す。
 	// 取り消したら通知を解除し、2 回目のシグナルではすぐ終了できるようにする。
-	ctx, stop := signal.NotifyContext(context.Background(), //nolint:forbidigo // プロセスの起点
+	ctx, stop := signal.NotifyContext(context.Background(),
 		os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	context.AfterFunc(ctx, stop)
