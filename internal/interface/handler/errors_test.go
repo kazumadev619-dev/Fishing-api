@@ -40,7 +40,7 @@ func TestRespondClassifiedError(t *testing.T) {
 		},
 		{
 			"上流の 4xx も 502", upstream(domain.UpstreamClientError, 401, false), true, 502,
-			`{"error":"リクエストが無効です。入力内容を確認してください。","code":"CLIENT_ERROR","retryable":false}`,
+			`{"error":"一時的に利用できません。時間をおいて再度お試しください。","code":"CLIENT_ERROR","retryable":false}`,
 		},
 		{
 			"上流の 429 も 502", upstream(domain.UpstreamRateLimited, 429, false), true, 502,

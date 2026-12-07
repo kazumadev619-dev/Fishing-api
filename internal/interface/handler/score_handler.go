@@ -137,17 +137,22 @@ func toFishingScore(r *score.Result) openapi.FishingScore {
 	}
 }
 
-// serverTiming は /api/scores の応答に Server-Timing（scores;dur=ミリ秒）を足す。Next の withServerTiming と同じ。
+// Server-Timing を付けるパスと、その名前（Next の withServerTiming と同じ）。
+var serverTimingNames = map[string]string{"/api/scores": "scores", "/api/locations/search": "locations-search"}
+
+// serverTiming は応答に Server-Timing（名前;dur=ミリ秒）を足す。
 // ヘッダーは本文より前に書く必要があるので、WriteHeader の直前に足す。
 func serverTiming(c *gin.Context) {
-	if c.FullPath() != "/api/scores" {
+	name, ok := serverTimingNames[c.FullPath()]
+	if !ok {
 		return
 	}
-	c.Writer = &timingWriter{ResponseWriter: c.Writer, start: time.Now()}
+	c.Writer = &timingWriter{ResponseWriter: c.Writer, name: name, start: time.Now()}
 }
 
 type timingWriter struct {
 	gin.ResponseWriter
+	name  string
 	start time.Time
 }
 
@@ -155,7 +160,7 @@ type timingWriter struct {
 func (w *timingWriter) WriteHeaderNow() {
 	if !w.Written() {
 		ms := strconv.FormatFloat(float64(time.Since(w.start))/float64(time.Millisecond), 'f', 1, 64)
-		w.Header().Add("Server-Timing", "scores;dur="+ms)
+		w.Header().Add("Server-Timing", w.name+";dur="+ms)
 	}
 	w.ResponseWriter.WriteHeaderNow()
 }

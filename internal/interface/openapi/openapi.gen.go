@@ -85,6 +85,21 @@ func (e FishingScoreRank) Valid() bool {
 	}
 }
 
+// Defines values for LocationSearchResponseStatus.
+const (
+	LocationSearchResponseStatusN200 LocationSearchResponseStatus = 200
+)
+
+// Valid indicates whether the value is a known member of the LocationSearchResponseStatus enum.
+func (e LocationSearchResponseStatus) Valid() bool {
+	switch e {
+	case LocationSearchResponseStatusN200:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ScoreComponentName.
 const (
 	Tide    ScoreComponentName = "tide"
@@ -108,13 +123,13 @@ func (e ScoreComponentName) Valid() bool {
 
 // Defines values for TideResponseStatus.
 const (
-	N200 TideResponseStatus = 200
+	TideResponseStatusN200 TideResponseStatus = 200
 )
 
 // Valid indicates whether the value is a known member of the TideResponseStatus enum.
 func (e TideResponseStatus) Valid() bool {
 	switch e {
-	case N200:
+	case TideResponseStatusN200:
 		return true
 	default:
 		return false
@@ -272,6 +287,54 @@ type FishingScore struct {
 
 // FishingScoreRank defines model for FishingScore.Rank.
 type FishingScoreRank string
+
+// LocationAddressComponents 上流に無い項目はキーごと出さない
+type LocationAddressComponents struct {
+	City *string `json:"city,omitempty"`
+
+	// Country 国コード（short_name）
+	Country    *string `json:"country,omitempty"`
+	Prefecture *string `json:"prefecture,omitempty"`
+	Street     *string `json:"street,omitempty"`
+}
+
+// LocationSearchMeta defines model for LocationSearchMeta.
+type LocationSearchMeta struct {
+	Count int `json:"count"`
+
+	// FetchedAt UTC、ミリ秒まで（JavaScript の Date#toJSON と同じ形）
+	FetchedAt Timestamp `json:"fetchedAt"`
+	FromCache bool      `json:"fromCache"`
+
+	// Query 受け取った q のまま
+	Query string `json:"query"`
+}
+
+// LocationSearchResponse defines model for LocationSearchResponse.
+type LocationSearchResponse struct {
+	Data   []LocationSearchResult       `json:"data"`
+	Meta   LocationSearchMeta           `json:"meta"`
+	Status LocationSearchResponseStatus `json:"status"`
+}
+
+// LocationSearchResponseStatus defines model for LocationSearchResponse.Status.
+type LocationSearchResponseStatus int
+
+// LocationSearchResult Next の LocationSearchResult（src/types/location.ts）と同じ形
+type LocationSearchResult struct {
+	// AddressComponents 上流に無い項目はキーごと出さない
+	AddressComponents LocationAddressComponents `json:"address_components"`
+	FormattedAddress  string                    `json:"formatted_address"`
+	Latitude          float64                   `json:"latitude"`
+
+	// LocationType ROOFTOP・RANGE_INTERPOLATED・GEOMETRIC_CENTER・APPROXIMATE のどれか
+	LocationType string  `json:"location_type"`
+	Longitude    float64 `json:"longitude"`
+
+	// Name 上流に無ければキーごと出さない
+	Name    *string `json:"name,omitempty"`
+	PlaceId string  `json:"place_id"`
+}
 
 // Port defines model for Port.
 type Port struct {
@@ -493,6 +556,14 @@ type GetTideParams struct {
 // GetTideParamsRange defines parameters for GetTide.
 type GetTideParamsRange string
 
+// SearchLocationsParams defines parameters for SearchLocations.
+type SearchLocationsParams struct {
+	Q string `form:"q" json:"q"`
+
+	// Limit 数字だけ。省略か空なら10。50を超える値は50にする
+	Limit *string `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // GetPortsParams defines parameters for GetPorts.
 type GetPortsParams struct {
 	// PrefectureCode 省略か空なら全部の港
@@ -633,6 +704,9 @@ type ServerInterface interface {
 	// GetTide 港の潮汐
 	// (GET /api/conditions/tide)
 	GetTide(c *gin.Context, params GetTideParams)
+	// SearchLocations 地名か住所から場所を探す
+	// (GET /api/locations/search)
+	SearchLocations(c *gin.Context, params SearchLocationsParams)
 	// GetPorts 港の一覧
 	// (GET /api/ports)
 	GetPorts(c *gin.Context, params GetPortsParams)
@@ -702,6 +776,41 @@ func (siw *ServerInterfaceWrapper) GetTide(c *gin.Context) {
 	}
 
 	siw.Handler.GetTide(c, params)
+}
+
+// SearchLocations operation middleware
+func (siw *ServerInterfaceWrapper) SearchLocations(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchLocationsParams
+
+	// ------------- Required query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "q", c.Request.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter q: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SearchLocations(c, params)
 }
 
 // GetPorts operation middleware
@@ -880,6 +989,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/conditions/tide", wrapper.GetTide)
 	router.GET(options.BaseURL+"/api/scores", wrapper.GetScores)
 	router.GET(options.BaseURL+"/api/ports", wrapper.GetPorts)
+	router.GET(options.BaseURL+"/api/locations/search", wrapper.SearchLocations)
 }
 
 type ErrorJSONResponse ErrorResponse
@@ -995,6 +1105,126 @@ func (response GetTide503JSONResponse) VisitGetTideResponse(w http.ResponseWrite
 type GetTide504JSONResponse ErrorResponse
 
 func (response GetTide504JSONResponse) VisitGetTideResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(504)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchLocationsRequestObject struct {
+	Params SearchLocationsParams
+}
+
+type SearchLocationsResponseObject interface {
+	VisitSearchLocationsResponse(w http.ResponseWriter) error
+}
+
+type SearchLocations200ResponseHeaders struct {
+	CacheControl string
+}
+
+type SearchLocations200JSONResponse struct {
+	Body    LocationSearchResponse
+	Headers SearchLocations200ResponseHeaders
+}
+
+func (response SearchLocations200JSONResponse) VisitSearchLocationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchLocations400JSONResponse struct{ ErrorJSONResponse }
+
+func (response SearchLocations400JSONResponse) VisitSearchLocationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchLocations401JSONResponse ErrorResponse
+
+func (response SearchLocations401JSONResponse) VisitSearchLocationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchLocations500JSONResponse ErrorResponse
+
+func (response SearchLocations500JSONResponse) VisitSearchLocationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchLocations502JSONResponse ErrorResponse
+
+func (response SearchLocations502JSONResponse) VisitSearchLocationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchLocations503JSONResponse ErrorResponse
+
+func (response SearchLocations503JSONResponse) VisitSearchLocationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchLocations504JSONResponse ErrorResponse
+
+func (response SearchLocations504JSONResponse) VisitSearchLocationsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -1317,6 +1547,9 @@ type StrictServerInterface interface {
 	// GetTide 港の潮汐
 	// (GET /api/conditions/tide)
 	GetTide(ctx context.Context, request GetTideRequestObject) (GetTideResponseObject, error)
+	// SearchLocations 地名か住所から場所を探す
+	// (GET /api/locations/search)
+	SearchLocations(ctx context.Context, request SearchLocationsRequestObject) (SearchLocationsResponseObject, error)
 	// GetPorts 港の一覧
 	// (GET /api/ports)
 	GetPorts(ctx context.Context, request GetPortsRequestObject) (GetPortsResponseObject, error)
@@ -1407,6 +1640,32 @@ func (sh *strictHandler) GetTide(ctx *gin.Context, params GetTideParams) {
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(GetTideResponseObject); ok {
 		if err := validResponse.VisitGetTideResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SearchLocations operation middleware
+func (sh *strictHandler) SearchLocations(ctx *gin.Context, params SearchLocationsParams) {
+	var request SearchLocationsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.SearchLocations(ctx, request.(SearchLocationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SearchLocations")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(SearchLocationsResponseObject); ok {
+		if err := validResponse.VisitSearchLocationsResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

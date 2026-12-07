@@ -69,7 +69,7 @@ func TestPortHandler_GetPorts(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := gin.New()
-			RegisterOpenAPI(r, nil, nil, nil, NewPortHandler(&tt.stub))
+			RegisterOpenAPI(r, nil, nil, nil, NewPortHandler(&tt.stub), nil)
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.url, nil))
 

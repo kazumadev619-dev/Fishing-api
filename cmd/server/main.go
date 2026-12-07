@@ -104,7 +104,7 @@ func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) *
 		Tide:     handler.NewTideHandler(tideUC),
 		Score:    handler.NewScoreHandler(scoreUC, cfg.External.OpenWeatherAPIKey != ""),
 		Port:     handler.NewPortHandler(portUC),
-		Location: handler.NewLocationHandler(locationUC),
+		Location: handler.NewLocationHandler(locationUC, cfg.External.GoogleMapsAPIKey != ""),
 		Favorite: handler.NewFavoriteHandler(favoriteUC),
 	}
 
