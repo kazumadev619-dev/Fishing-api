@@ -28,6 +28,7 @@ func logPanic(c *gin.Context, rec any) {
 
 func New(handlers *Handlers, jwtManager *jwtutil.Manager, internalTokenSecret string) *gin.Engine {
 	r := gin.New()
+	r.Use(middleware.Tracing()...)
 	// クエリには verify-email の token などが入るので、ログにはパスまでしか出さない。
 	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: true}))
 	// gin.Recovery は要求行をクエリごとダンプするので、出力先を nil にして自分で出す。

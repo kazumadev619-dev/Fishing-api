@@ -40,7 +40,9 @@ type fetcher struct {
 }
 
 func newFetcher(c *http.Client) *fetcher {
-	return &fetcher{client: c, attemptTimeout: attemptTimeout, backoff: baseBackoff}
+	traced := *c
+	traced.Transport = tracedTransport(c.Transport)
+	return &fetcher{client: &traced, attemptTimeout: attemptTimeout, backoff: baseBackoff}
 }
 
 // getJSON は rawURL を GET し、本文を out に読む。
@@ -93,7 +95,8 @@ func (f *fetcher) attempt(ctx context.Context, rawURL string) ([]byte, error) {
 		var body []byte
 		body, err = io.ReadAll(resp.Body)
 		if err == nil {
-			return body, classifyStatus(resp.StatusCode, body)
+			// 上流が URL を本文に書き戻しても、ログにキーが出ないようにする。
+			return body, classifyStatus(resp.StatusCode, body, req.URL)
 		}
 	}
 	switch {
@@ -105,20 +108,21 @@ func (f *fetcher) attempt(ctx context.Context, rawURL string) ([]byte, error) {
 			Err: fmt.Errorf("request timeout after %s", f.attemptTimeout),
 		}
 	default:
-		return nil, &domain.UpstreamError{Kind: domain.UpstreamNetworkError, Retryable: true, Err: stripURL(err)}
+		return nil, &domain.UpstreamError{Kind: domain.UpstreamNetworkError, Retryable: true, Err: redactError(stripURL(err), req.URL)}
 	}
 }
 
 // classifyStatus は Next の createApiError と同じ分け方。200 番台は nil。
 // 本文の先頭は原因を追えるよう Err に残す（ログにだけ出る。応答には出ない）。
-func classifyStatus(status int, body []byte) error {
+func classifyStatus(status int, body []byte, u *url.URL) error {
 	if status >= 200 && status < 300 {
 		return nil
 	}
+	msg := redact(string(body), u) // 切り詰める前に伏せる（途中で切れたキーは一致しない）
 	e := &domain.UpstreamError{
 		StatusCode: status,
 		Retryable:  slices.Contains(retryableStatuses, status),
-		Err:        fmt.Errorf("upstream returned status %d: %s", status, body[:min(len(body), maxErrorBody)]),
+		Err:        fmt.Errorf("upstream returned status %d: %s", status, msg[:min(len(msg), maxErrorBody)]),
 	}
 	switch {
 	case status == http.StatusTooManyRequests:
