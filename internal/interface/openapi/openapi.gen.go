@@ -57,6 +57,54 @@ func (e ErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for FishingScoreRank.
+const (
+	Bad       FishingScoreRank = "bad"
+	Excellent FishingScoreRank = "excellent"
+	Fair      FishingScoreRank = "fair"
+	Good      FishingScoreRank = "good"
+	Poor      FishingScoreRank = "poor"
+)
+
+// Valid indicates whether the value is a known member of the FishingScoreRank enum.
+func (e FishingScoreRank) Valid() bool {
+	switch e {
+	case Bad:
+		return true
+	case Excellent:
+		return true
+	case Fair:
+		return true
+	case Good:
+		return true
+	case Poor:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ScoreComponentName.
+const (
+	Tide    ScoreComponentName = "tide"
+	Time    ScoreComponentName = "time"
+	Weather ScoreComponentName = "weather"
+)
+
+// Valid indicates whether the value is a known member of the ScoreComponentName enum.
+func (e ScoreComponentName) Valid() bool {
+	switch e {
+	case Tide:
+		return true
+	case Time:
+		return true
+	case Weather:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TideResponseStatus.
 const (
 	N200 TideResponseStatus = 200
@@ -200,6 +248,52 @@ type ErrorResponse struct {
 
 	// Success weather の 500・502・504 だけに付き、値は false
 	Success *bool `json:"success,omitempty"`
+}
+
+// FishingScore Next の FishingScore（src/types/scoring.ts）と同じ形
+type FishingScore struct {
+	BestComponent ScoreComponentName `json:"bestComponent"`
+
+	// CalculatedAt UTC、ミリ秒まで（JavaScript の Date#toJSON と同じ形）
+	CalculatedAt Timestamp       `json:"calculatedAt"`
+	Components   ScoreComponents `json:"components"`
+	Explanation  string          `json:"explanation"`
+
+	// MoonAge 月齢（tide736 の文字列のまま）。当日の潮汐が無ければキーごと出さない
+	MoonAge *string          `json:"moonAge,omitempty"`
+	Rank    FishingScoreRank `json:"rank"`
+	Score   int              `json:"score"`
+
+	// TideName 潮回り。当日の潮汐が無ければキーごと出さない
+	TideName       *string            `json:"tideName,omitempty"`
+	WorstComponent ScoreComponentName `json:"worstComponent"`
+}
+
+// FishingScoreRank defines model for FishingScore.Rank.
+type FishingScoreRank string
+
+// ScoreComponentName defines model for ScoreComponentName.
+type ScoreComponentName string
+
+// ScoreComponents defines model for ScoreComponents.
+type ScoreComponents struct {
+	// Tide 0〜40。小数を含む
+	Tide float64 `json:"tide"`
+
+	// Time 0〜25
+	Time float64 `json:"time"`
+
+	// Weather 0〜35
+	Weather float64 `json:"weather"`
+}
+
+// ScoringResponse defines model for ScoringResponse.
+type ScoringResponse struct {
+	// FromCache 天気と潮汐がどちらもキャッシュから来たか（スコアのキャッシュに入った時点の値）
+	FromCache bool `json:"fromCache"`
+
+	// Score Next の FishingScore（src/types/scoring.ts）と同じ形
+	Score FishingScore `json:"score"`
 }
 
 // TideDaily defines model for TideDaily.
@@ -379,6 +473,20 @@ type GetTideParams struct {
 // GetTideParamsRange defines parameters for GetTide.
 type GetTideParamsRange string
 
+// GetScoresParams defines parameters for GetScores.
+type GetScoresParams struct {
+	Lat            float64 `form:"lat" json:"lat"`
+	Lon            float64 `form:"lon" json:"lon"`
+	PrefectureCode string  `form:"prefectureCode" json:"prefectureCode"`
+	PortCode       string  `form:"portCode" json:"portCode"`
+
+	// Date 省略すると JST の今日
+	Date *string `form:"date,omitempty" json:"date,omitempty"`
+
+	// SkipCache true のときだけ、スコアのキャッシュを読まず、書かない。天気と潮汐のキャッシュは使う（Next と同じ）
+	SkipCache *string `form:"skipCache,omitempty" json:"skipCache,omitempty"`
+}
+
 // GetWeatherParams defines parameters for GetWeather.
 type GetWeatherParams struct {
 	Lat   float64                `form:"lat" json:"lat"`
@@ -499,6 +607,9 @@ type ServerInterface interface {
 	// GetTide 港の潮汐
 	// (GET /api/conditions/tide)
 	GetTide(c *gin.Context, params GetTideParams)
+	// GetScores 釣りやすさスコア
+	// (GET /api/scores)
+	GetScores(c *gin.Context, params GetScoresParams)
 	// GetWeather 現在の天気か5日間の予報
 	// (GET /api/weather)
 	GetWeather(c *gin.Context, params GetWeatherParams)
@@ -562,6 +673,73 @@ func (siw *ServerInterfaceWrapper) GetTide(c *gin.Context) {
 	}
 
 	siw.Handler.GetTide(c, params)
+}
+
+// GetScores operation middleware
+func (siw *ServerInterfaceWrapper) GetScores(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetScoresParams
+
+	// ------------- Required query parameter "lat" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "lat", c.Request.URL.Query(), &params.Lat, runtime.BindQueryParameterOptions{Type: "number", Format: "double"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter lat: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Required query parameter "lon" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "lon", c.Request.URL.Query(), &params.Lon, runtime.BindQueryParameterOptions{Type: "number", Format: "double"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter lon: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Required query parameter "prefectureCode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "prefectureCode", c.Request.URL.Query(), &params.PrefectureCode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter prefectureCode: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Required query parameter "portCode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "portCode", c.Request.URL.Query(), &params.PortCode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter portCode: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "date" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "date", c.Request.URL.Query(), &params.Date, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter date: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "skipCache" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "skipCache", c.Request.URL.Query(), &params.SkipCache, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter skipCache: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetScores(c, params)
 }
 
 // GetWeather operation middleware
@@ -644,6 +822,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 
 	router.GET(options.BaseURL+"/api/weather", wrapper.GetWeather)
 	router.GET(options.BaseURL+"/api/conditions/tide", wrapper.GetTide)
+	router.GET(options.BaseURL+"/api/scores", wrapper.GetScores)
 }
 
 type ErrorJSONResponse ErrorResponse
@@ -759,6 +938,134 @@ func (response GetTide503JSONResponse) VisitGetTideResponse(w http.ResponseWrite
 type GetTide504JSONResponse ErrorResponse
 
 func (response GetTide504JSONResponse) VisitGetTideResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(504)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScoresRequestObject struct {
+	Params GetScoresParams
+}
+
+type GetScoresResponseObject interface {
+	VisitGetScoresResponse(w http.ResponseWriter) error
+}
+
+type GetScores200ResponseHeaders struct {
+	CacheControl string
+	XFromCache   string
+}
+
+type GetScores200JSONResponse struct {
+	Body    ScoringResponse
+	Headers GetScores200ResponseHeaders
+}
+
+func (response GetScores200JSONResponse) VisitGetScoresResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-From-Cache", response.Headers.XFromCache, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-From-Cache: %w", err)
+		}
+		w.Header().Set("X-From-Cache", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScores400JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetScores400JSONResponse) VisitGetScoresResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScores401JSONResponse ErrorResponse
+
+func (response GetScores401JSONResponse) VisitGetScoresResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScores500JSONResponse ErrorResponse
+
+func (response GetScores500JSONResponse) VisitGetScoresResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScores502JSONResponse ErrorResponse
+
+func (response GetScores502JSONResponse) VisitGetScoresResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScores503JSONResponse ErrorResponse
+
+func (response GetScores503JSONResponse) VisitGetScoresResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScores504JSONResponse ErrorResponse
+
+func (response GetScores504JSONResponse) VisitGetScoresResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -889,6 +1196,9 @@ type StrictServerInterface interface {
 	// GetTide 港の潮汐
 	// (GET /api/conditions/tide)
 	GetTide(ctx context.Context, request GetTideRequestObject) (GetTideResponseObject, error)
+	// GetScores 釣りやすさスコア
+	// (GET /api/scores)
+	GetScores(ctx context.Context, request GetScoresRequestObject) (GetScoresResponseObject, error)
 	// GetWeather 現在の天気か5日間の予報
 	// (GET /api/weather)
 	GetWeather(ctx context.Context, request GetWeatherRequestObject) (GetWeatherResponseObject, error)
@@ -973,6 +1283,32 @@ func (sh *strictHandler) GetTide(ctx *gin.Context, params GetTideParams) {
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(GetTideResponseObject); ok {
 		if err := validResponse.VisitGetTideResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetScores operation middleware
+func (sh *strictHandler) GetScores(ctx *gin.Context, params GetScoresParams) {
+	var request GetScoresRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.GetScores(ctx, request.(GetScoresRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetScores")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetScoresResponseObject); ok {
+		if err := validResponse.VisitGetScoresResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

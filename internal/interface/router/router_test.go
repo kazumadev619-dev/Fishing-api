@@ -26,6 +26,7 @@ func buildRouter() *gin.Engine {
 		Auth:     handler.NewAuthHandler(nil),
 		Weather:  handler.NewWeatherHandler(nil, false),
 		Tide:     handler.NewTideHandler(nil),
+		Score:    handler.NewScoreHandler(nil, false),
 		Location: handler.NewLocationHandler(nil),
 		Favorite: handler.NewFavoriteHandler(nil),
 	}
@@ -49,6 +50,7 @@ func TestNew_RegistersAllRoutes(t *testing.T) {
 		"GET /api/auth/verify-email",
 		"GET /api/weather",
 		"GET /api/conditions/tide",
+		"GET /api/scores",
 		"GET /api/locations/search",
 		"GET /api/favorites",
 		"POST /api/favorites",
