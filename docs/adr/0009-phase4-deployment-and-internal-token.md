@@ -124,7 +124,36 @@ Fishing-api のマニフェストは fishing-infra の `apps/fishing-api/` に�
 - Next がそのまま返すのは、401以外の、OpenAPI に書いたステータスだけにする。
 - 401は OpenAPI に書いてあるが、内部トークンの誤りなので502に変える。403・404など、OpenAPI に無いステータスも502に変える。
 - 自動で Next の実装には戻さない。戻すときはルートごとのフラグを使う。
-- フラグの変更は、fishing-infra の PR（フラグを入れた変更の revert）で行い、main へのマージで Flux が適用する。`kubectl set env` などの手の変更は、Flux が main の内容で上書きするので使わない。
+- 戻すときは、fishing-infra に「フラグを `false` にする PR」を出し、main へのマージで Flux が適用する。フラグを入れた変更の revert は、その変更が main の最新の変更として単独で残っているときだけ使える。あとから同じ場所に別の変更が入っていると、revert はコンフリクトするか、別の変更まで巻き戻す。
+- `kubectl set env` などの手の変更は、Flux が main の内容で上書きするので、Kustomization を止めないままでは使わない。止めたうえで使う場合は、下の「急ぎの手段」の2だけである。
+
+#### 戻すのにかかる時間
+
+PR を出す、fishing-infra の CI が通る、オーナーがマージする、までの人の時間のあとに、Flux の時間が加わる。
+
+| 区間 | 目安 |
+|------|------|
+| PR の作成からマージまで | 人の時間。CI とオーナーの承認に左右される |
+| マージから Flux が検知するまで | GitRepository の `interval`（1分）以内 |
+| 検知から Pod の入れ替わりまで | フラグを持つ Next の段の `timeout` が上限。値は #16 で決まる（fishing-api の段3は、fishing-infra の #25 の案で5分） |
+
+Next の側は段を通るので、通しの時間はまだ測っていない。fishing-infra の Next の Flux 化（[fishing-infra #16](https://github.com/kazumadev619-dev/fishing-infra/issues/16)）のあとに、実際に測って書き直す。
+
+#### 急ぎの手段
+
+次の2つを使える。2026-12-07 に、オーナーが2を条件つきで許すと決めた。
+
+1. 上の PR を急いでマージする。Flux を止めずに済む。
+2. 該当の Kustomization だけを `flux suspend` で止め、手でフラグを `false` にしてから（変える対象は、フラグを持つ Deployment の env か ConfigMap のどちらか。ConfigMap は名前にハッシュが付く生成物なので、使うなら #16 で手順を決める）、同じ内容の PR を出す。マージしたら `flux resume` する。マージまでの間に Flux が手の変更を上書きしないので、PR を待たずに戻せる。
+
+2 の条件は次のとおり。1つでも満たさないときは使わない。
+
+- オーナーだけが行う。
+- 止める対象は、フラグを持つ Kustomization 1つだけにする。`fishing-api-secrets` など、Secret の段は止めない。
+- 止めたまま放置しない。同じ内容（フラグを `false` にする）の PR をマージしたら、すぐに `flux resume` する。
+- `kubectl delete kustomization` と `flux delete kustomization` は使わない。適用したものが消えるか、Flux の管理の外に残る。
+
+2 を許した理由は、Go の障害で502か504が返っている間に、PR の CI とマージを待たずに止められる点にある。
 
 ### 最初のデプロイ
 
@@ -143,7 +172,7 @@ Fishing-api のマニフェストは fishing-infra の `apps/fishing-api/` に�
 | Fishing-api の CI 用の ServiceAccount を `ci-deployer` と分けて作る | CI 用の ServiceAccount は作らない |
 | アプリのマニフェストは Pi で手で適用する | Flux が適用する |
 | 手の再適用に備え、ファイルに実在しないタグを書き、スクリプトで差し替える | digest を git に書く。適用のスクリプトは要らない |
-| 急ぐときは `kubectl set env` で中継のフラグを `false` に上書きし、そのあと `config.env` を直す（issue の本文） | fishing-infra の PR（revert）で戻す |
+| 急ぐときは `kubectl set env` で中継のフラグを `false` に上書きし、そのあと `config.env` を直す（issue の本文） | fishing-infra の「フラグを `false` にする PR」で戻す。急ぎの手段は、`flux suspend` を条件つきで許す（「急ぎの手段」） |
 | `deploy.yml` のマージが最初のデプロイになる | デプロイは fishing-infra の main へのマージで起きる |
 
 ### 未決
@@ -152,8 +181,8 @@ Fishing-api のマニフェストは fishing-infra の `apps/fishing-api/` に�
 
 - Fishing-api の `deploy.yml` の起動条件。#27 の「最初は `workflow_dispatch` だけで入れ、手で1回成功させてから push でも動かす」は、マージがデプロイになる前提の決定で、その前提は無くなった。
 - fishing-api にスモークテストの段を置くか。#12 の fishing-api の段の並びには無い。
-- fishing-api の `activeDeadlineSeconds`、`timeout`、`interval` の具体的な値。
-- goose の手順(a)(b)が終わるまで、Flux の適用をどう止めておくか。
+- fishing-api の `activeDeadlineSeconds`、`timeout`、`interval` の最終の値。fishing-infra の #25 の案（段3は `timeout` 5分、`interval` 15分）が入るまでは、#25 の案の値は目安である。
+- goose の手順(a)(b)が終わるまで、Flux の適用をどう止めておくか。fishing-infra の #25 は、3つの Kustomization を `suspend: true` で入れる案である。
 - [ADR 0007](0007-schema-ownership-goose.md) の「本番に migration を当てる前に Neon のブランチを切る」を、いつ行うか。Flux では fishing-infra へのマージで migration が流れる。
 
 #12 で未確認とされている点も残る。Flux の memory limits の下限、k3s での Flux の NetworkPolicy の動き、監視に届くラベル、cosign v3 と GHCR の実際の動き、LAN の外から k8s API を使う運用の有無（無ければトンネルの公開をやめる）、実クラスタでの動作である。
