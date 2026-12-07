@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for ErrorCode.
@@ -272,6 +273,25 @@ type FishingScore struct {
 // FishingScoreRank defines model for FishingScore.Rank.
 type FishingScoreRank string
 
+// Port defines model for Port.
+type Port struct {
+	Id             openapi_types.UUID `json:"id"`
+	Latitude       *float64           `json:"latitude"`
+	Longitude      *float64           `json:"longitude"`
+	Name           string             `json:"name"`
+	PortCode       string             `json:"port_code"`
+	PrefectureCode string             `json:"prefecture_code"`
+	PrefectureName *string            `json:"prefecture_name"`
+}
+
+// PortsResponse defines model for PortsResponse.
+type PortsResponse struct {
+	Ports []Port `json:"ports"`
+
+	// Total ports の件数
+	Total int `json:"total"`
+}
+
 // ScoreComponentName defines model for ScoreComponentName.
 type ScoreComponentName string
 
@@ -473,6 +493,12 @@ type GetTideParams struct {
 // GetTideParamsRange defines parameters for GetTide.
 type GetTideParamsRange string
 
+// GetPortsParams defines parameters for GetPorts.
+type GetPortsParams struct {
+	// PrefectureCode 省略か空なら全部の港
+	PrefectureCode *string `form:"prefecture_code,omitempty" json:"prefecture_code,omitempty"`
+}
+
 // GetScoresParams defines parameters for GetScores.
 type GetScoresParams struct {
 	Lat            float64 `form:"lat" json:"lat"`
@@ -607,6 +633,9 @@ type ServerInterface interface {
 	// GetTide 港の潮汐
 	// (GET /api/conditions/tide)
 	GetTide(c *gin.Context, params GetTideParams)
+	// GetPorts 港の一覧
+	// (GET /api/ports)
+	GetPorts(c *gin.Context, params GetPortsParams)
 	// GetScores 釣りやすさスコア
 	// (GET /api/scores)
 	GetScores(c *gin.Context, params GetScoresParams)
@@ -673,6 +702,33 @@ func (siw *ServerInterfaceWrapper) GetTide(c *gin.Context) {
 	}
 
 	siw.Handler.GetTide(c, params)
+}
+
+// GetPorts operation middleware
+func (siw *ServerInterfaceWrapper) GetPorts(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPortsParams
+
+	// ------------- Optional query parameter "prefecture_code" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "prefecture_code", c.Request.URL.Query(), &params.PrefectureCode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter prefecture_code: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetPorts(c, params)
 }
 
 // GetScores operation middleware
@@ -823,6 +879,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/weather", wrapper.GetWeather)
 	router.GET(options.BaseURL+"/api/conditions/tide", wrapper.GetTide)
 	router.GET(options.BaseURL+"/api/scores", wrapper.GetScores)
+	router.GET(options.BaseURL+"/api/ports", wrapper.GetPorts)
 }
 
 type ErrorJSONResponse ErrorResponse
@@ -945,6 +1002,70 @@ func (response GetTide504JSONResponse) VisitGetTideResponse(w http.ResponseWrite
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(504)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPortsRequestObject struct {
+	Params GetPortsParams
+}
+
+type GetPortsResponseObject interface {
+	VisitGetPortsResponse(w http.ResponseWriter) error
+}
+
+type GetPorts200JSONResponse PortsResponse
+
+func (response GetPorts200JSONResponse) VisitGetPortsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPorts401JSONResponse struct{ ErrorJSONResponse }
+
+func (response GetPorts401JSONResponse) VisitGetPortsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ErrorJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPorts500JSONResponse ErrorResponse
+
+func (response GetPorts500JSONResponse) VisitGetPortsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPorts503JSONResponse ErrorResponse
+
+func (response GetPorts503JSONResponse) VisitGetPortsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1196,6 +1317,9 @@ type StrictServerInterface interface {
 	// GetTide 港の潮汐
 	// (GET /api/conditions/tide)
 	GetTide(ctx context.Context, request GetTideRequestObject) (GetTideResponseObject, error)
+	// GetPorts 港の一覧
+	// (GET /api/ports)
+	GetPorts(ctx context.Context, request GetPortsRequestObject) (GetPortsResponseObject, error)
 	// GetScores 釣りやすさスコア
 	// (GET /api/scores)
 	GetScores(ctx context.Context, request GetScoresRequestObject) (GetScoresResponseObject, error)
@@ -1283,6 +1407,32 @@ func (sh *strictHandler) GetTide(ctx *gin.Context, params GetTideParams) {
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(GetTideResponseObject); ok {
 		if err := validResponse.VisitGetTideResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPorts operation middleware
+func (sh *strictHandler) GetPorts(ctx *gin.Context, params GetPortsParams) {
+	var request GetPortsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request any) (any, error) {
+		return sh.ssi.GetPorts(ctx, request.(GetPortsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPorts")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetPortsResponseObject); ok {
+		if err := validResponse.VisitGetPortsResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

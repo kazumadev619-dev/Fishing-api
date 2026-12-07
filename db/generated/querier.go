@@ -28,6 +28,8 @@ type Querier interface {
 	FindUserByEmail(ctx context.Context, email string) (User, error)
 	FindUserByID(ctx context.Context, id uuid.UUID) (User, error)
 	FindVerificationToken(ctx context.Context, token string) (VerificationToken, error)
+	// 空の prefecture_code は絞り込まない（Next と同じ）。
+	ListPorts(ctx context.Context, prefectureCode string) ([]Port, error)
 	UpdateUserEmailVerified(ctx context.Context, arg UpdateUserEmailVerifiedParams) (User, error)
 }
 

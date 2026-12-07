@@ -35,3 +35,43 @@ func (q *Queries) FindLocationByID(ctx context.Context, id uuid.UUID) (Location,
 	)
 	return i, err
 }
+
+const listPorts = `-- name: ListPorts :many
+SELECT id, name, prefecture_code, port_code, latitude, longitude, created_at, prefecture_name
+FROM ports
+WHERE $1::text = '' OR prefecture_code = $1::text
+ORDER BY prefecture_code, port_code
+`
+
+// 空の prefecture_code は絞り込まない（Next と同じ）。
+func (q *Queries) ListPorts(ctx context.Context, prefectureCode string) ([]Port, error) {
+	rows, err := q.db.QueryContext(ctx, listPorts, prefectureCode)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Port
+	for rows.Next() {
+		var i Port
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.PrefectureCode,
+			&i.PortCode,
+			&i.Latitude,
+			&i.Longitude,
+			&i.CreatedAt,
+			&i.PrefectureName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
