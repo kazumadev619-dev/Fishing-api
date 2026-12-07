@@ -14,7 +14,7 @@ type CacheClient struct {
 	client *redis.Client
 }
 
-// pingTimeout は起動時の確認の期限。再試行はここで打ち切る（通信中の 1 回は go-redis の期限まで待つので、実際は 5 秒ほど延びうる）。
+// pingTimeout は起動時の確認の期限。再試行はここで打ち切る。通信中の 1 回は go-redis の期限まで待つので、合計で 5 秒ほどになりうる。
 const pingTimeout = 3 * time.Second
 
 // NewCacheClient は Redis に繋がらなくても警告だけを出して client を返す（キャッシュなしで動く。#30）。
