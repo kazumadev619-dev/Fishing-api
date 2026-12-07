@@ -21,6 +21,8 @@ import (
 
 const sentinel = "not-a-real-value" // API キーの代わり
 
+const dummyTerm = "dummyplace 検索" // 利用者の検索語の代わり。dummyplace はエンコードしても残る
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
@@ -71,7 +73,7 @@ func TestUpstreamTracingNeverRecordsAPIKey(t *testing.T) {
 		"google maps": func(base string, hc *http.Client) error {
 			c := newMapsClientWithHTTPClient(sentinel, base, hc)
 			c.fetch.backoff = time.Millisecond
-			_, err := c.SearchLocations(context.Background(), "tokyo", 1)
+			_, err := c.SearchLocations(context.Background(), dummyTerm, 1)
 			return err
 		},
 	}
@@ -80,12 +82,14 @@ func TestUpstreamTracingNeverRecordsAPIKey(t *testing.T) {
 		status    int
 		transport http.RoundTripper
 		down      bool
+		body      string // 空なら URL を書き戻す
 		wantErr   bool
 	}{
 		"success":                 {status: http.StatusOK},
 		"client error echoes url": {status: http.StatusUnauthorized, wantErr: true},
 		"server error echoes url": {status: http.StatusInternalServerError, wantErr: true},
 		"connection refused":      {down: true, wantErr: true},
+		"error body echoes term":  {status: http.StatusBadRequest, body: "no such place: " + dummyTerm, wantErr: true},
 		"transport error with url": {wantErr: true, transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			return nil, errors.New("broken: " + r.URL.String())
 		})},
@@ -93,6 +97,9 @@ func TestUpstreamTracingNeverRecordsAPIKey(t *testing.T) {
 
 	for client, call := range calls {
 		for name, tc := range cases {
+			if client == "openweathermap" && tc.body != "" {
+				continue // 検索語を送らないクライアント
+			}
 			t.Run(client+"/"+name, func(t *testing.T) {
 				rec, logs := record(t)
 				var gotQuery, gotTraceparent string
@@ -103,7 +110,11 @@ func TestUpstreamTracingNeverRecordsAPIKey(t *testing.T) {
 						_, _ = w.Write([]byte(`{"status":"OK","results":[]}`))
 						return
 					}
-					_, _ = w.Write([]byte("bad request: " + r.URL.String()))
+					body := tc.body
+					if body == "" {
+						body = "bad request: " + r.URL.String()
+					}
+					_, _ = w.Write([]byte(body))
 				}))
 				defer srv.Close()
 				if tc.down {
@@ -115,6 +126,7 @@ func TestUpstreamTracingNeverRecordsAPIKey(t *testing.T) {
 					require.Error(t, err)
 					slog.Error("API request failed", "error", err) // ハンドラと同じ出し方
 					assert.NotContains(t, err.Error(), sentinel)
+					assert.NotContains(t, err.Error(), "dummyplace")
 				} else {
 					require.NoError(t, err)
 				}
@@ -123,6 +135,12 @@ func TestUpstreamTracingNeverRecordsAPIKey(t *testing.T) {
 				require.NotEmpty(t, spans)
 				assert.NotContains(t, dump(spans), sentinel)
 				assert.NotContains(t, logs.String(), sentinel)
+				assert.NotContains(t, dump(spans), "dummyplace")
+				assert.NotContains(t, logs.String(), "dummyplace")
+				// 緯度経度は上流のエラー文に残す。
+				if client == "openweathermap" && tc.body == "" && tc.status >= http.StatusBadRequest {
+					assert.Contains(t, logs.String(), "lat=35")
+				}
 				if tc.status != 0 {
 					assert.Contains(t, gotQuery, sentinel, "上流にはキーを送る")
 					assert.Contains(t, gotTraceparent, spans[len(spans)-1].SpanContext().TraceID().String())
@@ -130,4 +148,17 @@ func TestUpstreamTracingNeverRecordsAPIKey(t *testing.T) {
 			})
 		}
 	}
+}
+
+// 200 で返る Geocoding の error_message も、検索語を書き戻しうる。
+func TestMapsClient_StatusErrorOmitsSearchTerm(t *testing.T) {
+	body := `{"status":"INVALID_REQUEST","error_message":"bad address ` + dummyTerm + `","results":[]}`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }))
+	defer srv.Close()
+
+	_, err := newMapsClientWithHTTPClient(sentinel, srv.URL, srv.Client()).SearchLocations(context.Background(), dummyTerm, 1)
+
+	require.ErrorContains(t, err, "INVALID_REQUEST")
+	assert.NotContains(t, err.Error(), "dummyplace")
 }

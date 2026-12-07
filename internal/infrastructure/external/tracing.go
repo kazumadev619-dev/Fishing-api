@@ -10,8 +10,11 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
-// secretParams は API キーを渡すクエリの名前（OpenWeatherMap の appid、Google Maps の key）。
-var secretParams = []string{"appid", "key"}
+// userTextParam は利用者が打った文字列を渡すクエリの名前（Geocoding の検索語）。ログとスパンに出さない。
+const userTextParam = "address"
+
+// redactedParams は値を伏せるクエリ。API キー（OpenWeatherMap の appid、Google Maps の key）と検索語。緯度経度は残す。
+var redactedParams = []string{"appid", "key", userTextParam}
 
 type rawQueryKey struct{}
 
@@ -43,18 +46,18 @@ func (t restoreQuery) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, redactError(err, c.URL)
 }
 
-// redact は s の中の API キー（u のクエリの値）を伏せる。
+// redact は s の中の API キーと検索語（u のクエリの値。そのままの形と URL エンコードした形）を伏せる。
 func redact(s string, u *url.URL) string {
 	q := u.Query()
-	for _, p := range secretParams {
+	for _, p := range redactedParams {
 		if v := q.Get(p); v != "" {
-			s = strings.ReplaceAll(s, v, "REDACTED")
+			s = strings.NewReplacer(v, "REDACTED", url.QueryEscape(v), "REDACTED").Replace(s)
 		}
 	}
 	return s
 }
 
-// redactError はエラー文にキーが入るときだけ作り直す（それ以外は errors.Is のために元のまま返す）。
+// redactError はエラー文に伏せる値が入るときだけ作り直す（それ以外は errors.Is のために元のまま返す）。
 func redactError(err error, u *url.URL) error {
 	if err == nil {
 		return nil
