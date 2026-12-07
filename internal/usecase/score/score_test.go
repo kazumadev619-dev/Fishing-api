@@ -1,378 +1,361 @@
-package score_test
+package score
 
 import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 	"github.com/kazumadev619-dev/fishing-api/internal/domain/entity"
-	"github.com/kazumadev619-dev/fishing-api/internal/usecase/score"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// ─── ヘルパー ───────────────────────────────────────────────────────────────
-
-func newUsecase() *score.ScoreUsecase {
-	return score.NewScoreUsecase()
+// 上流の代わり。呼び出し回数と、受け取った ctx の期限を覚える。
+// block が nil でなければ、閉じられるか ctx が終わるまで待つ。
+type fakeWeather struct {
+	calls    atomic.Int32
+	block    chan struct{}
+	delay    time.Duration
+	err      error
+	deadline atomic.Bool // 受け取った ctx に期限があったか
+	done     atomic.Bool // 最後まで走ったか
 }
 
-// hour は JST 基準で time.Time を作る（テスト内は UTC 固定で hour をそのまま使う）
-func timeAtHour(hour int) time.Time {
-	return time.Date(2026, 4, 30, hour, 0, 0, 0, time.UTC)
-}
-
-// ─── TestCalculate_GoodConditions ───────────────────────────────────────────
-
-func TestCalculate_GoodConditions(t *testing.T) {
-	t.Parallel()
-
-	uc := newUsecase()
-	now := timeAtHour(6) // 早朝6時
-
-	// 大潮・満潮が60分前（仕様: 満潮1時間前）
-	highTideTime := now.Add(-60 * time.Minute)
-	tide := tideOf("大潮", []time.Time{highTideTime}, nil)
-	weather := &entity.WeatherData{
-		WindSpeed: 2.0,  // 穏やか
-		Pressure:  1013, // 基準気圧
+func (f *fakeWeather) GetCurrent(ctx context.Context, _, _ float64, units string) (*entity.WeatherData, bool, error) {
+	f.calls.Add(1)
+	_, ok := ctx.Deadline()
+	f.deadline.Store(ok)
+	defer f.done.Store(true)
+	if err := wait(ctx, f.block, f.delay); err != nil {
+		return nil, false, err
 	}
-
-	result := uc.Calculate(weather, tide, now)
-
-	require.NotNil(t, result)
-	assert.Greater(t, result.Total, 60, "良条件なら合計スコアは60超を期待する")
-	// 早朝+大潮+穏やか天気の組み合わせは Good 以上（Excellent も許容）
-	assert.True(t,
-		result.Rank == entity.ScoreRankGood || result.Rank == entity.ScoreRankExcellent,
-		"良条件ならランクは Good か Excellent であるべき（実際: %s）", result.Rank,
-	)
-	assert.Greater(t, result.TideScore, 0)
-	assert.Greater(t, result.WeatherScore, 0)
-	assert.Greater(t, result.TimeScore, 0)
-	assert.NotEmpty(t, result.Explanation)
-}
-
-// ─── TestCalculate_PoorConditions ───────────────────────────────────────────
-
-func TestCalculate_PoorConditions(t *testing.T) {
-	t.Parallel()
-
-	uc := newUsecase()
-	now := timeAtHour(13) // 日中13時（最低時間帯）
-
-	// 潮汐イベントなし（nil tide ではなく空スライス）
-	tide := tideOf("小潮", nil, nil)
-	weather := &entity.WeatherData{
-		WindSpeed: 12.0, // 強風（>10m/s）
-		Pressure:  995,  // 低気圧（差18hPa）
+	if f.err != nil {
+		return nil, false, f.err
 	}
-
-	result := uc.Calculate(weather, tide, now)
-
-	require.NotNil(t, result)
-	assert.Less(t, result.Total, 40, "悪条件なら合計スコアは40未満を期待する")
+	return weatherOf(3.2, "Clouds", 1013), true, nil
 }
 
-// ─── TestCalculate_NilInputs ────────────────────────────────────────────────
-
-func TestCalculate_NilInputs(t *testing.T) {
-	t.Parallel()
-
-	uc := newUsecase()
-	now := timeAtHour(10)
-
-	result := uc.Calculate(nil, nil, now)
-
-	require.NotNil(t, result)
-	// nil 時はデフォルト値（half score）が返る
-	assert.Equal(t, 17, result.WeatherScore, "weather nil → 17点（35/2）")
-	assert.Equal(t, 20, result.TideScore, "tide nil → 20点（40/2）")
-	assert.GreaterOrEqual(t, result.Total, 0)
-	assert.LessOrEqual(t, result.Total, 100)
+type fakeTide struct {
+	calls    atomic.Int32
+	block    chan struct{}
+	delay    time.Duration
+	err      error
+	deadline atomic.Bool
+	done     atomic.Bool
 }
 
-// ─── TestGetScoreRank ────────────────────────────────────────────────────────
-
-func TestGetScoreRank(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		score    int
-		wantRank entity.ScoreRank
-	}{
-		{name: "80点以上はExcellent", score: 80, wantRank: entity.ScoreRankExcellent},
-		{name: "100点はExcellent", score: 100, wantRank: entity.ScoreRankExcellent},
-		{name: "60点以上はGood", score: 60, wantRank: entity.ScoreRankGood},
-		{name: "79点はGood", score: 79, wantRank: entity.ScoreRankGood},
-		{name: "40点以上はFair", score: 40, wantRank: entity.ScoreRankFair},
-		{name: "59点はFair", score: 59, wantRank: entity.ScoreRankFair},
-		{name: "20点以上はPoor", score: 20, wantRank: entity.ScoreRankPoor},
-		{name: "39点はPoor", score: 39, wantRank: entity.ScoreRankPoor},
-		{name: "19点以下はBad", score: 19, wantRank: entity.ScoreRankBad},
-		{name: "0点はBad", score: 0, wantRank: entity.ScoreRankBad},
+func (f *fakeTide) GetTideData(ctx context.Context, _, _, _, rng string) (*entity.TideData, bool, error) {
+	f.calls.Add(1)
+	_, ok := ctx.Deadline()
+	f.deadline.Store(ok)
+	defer f.done.Store(true)
+	if err := wait(ctx, f.block, f.delay); err != nil {
+		return nil, false, err
 	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := entity.GetScoreRank(tt.score)
-			assert.Equal(t, tt.wantRank, got)
-		})
+	if f.err != nil {
+		return nil, false, f.err
 	}
+	return tideOf("07:26", "00:13", 197.7, -14.2), false, nil
 }
 
-// ─── TestCalculateTimeScore ──────────────────────────────────────────────────
-
-func TestCalculateTimeScore(t *testing.T) {
-	t.Parallel()
-
-	uc := newUsecase()
-	// 潮汐・天気は固定（nil → デフォルト値で固定）して時間帯のみ変化させる
-
-	tests := []struct {
-		name          string
-		hour          int
-		wantTimeScore int
-	}{
-		{name: "早朝4時（境界）", hour: 4, wantTimeScore: 25},
-		{name: "早朝6時", hour: 6, wantTimeScore: 25},
-		{name: "早朝7時（境界）", hour: 7, wantTimeScore: 25},
-		{name: "朝8時（境界）", hour: 8, wantTimeScore: 18},
-		{name: "朝10時（境界）", hour: 10, wantTimeScore: 18},
-		{name: "昼11時（その他）", hour: 11, wantTimeScore: 8},
-		{name: "昼13時", hour: 13, wantTimeScore: 8},
-		{name: "午後14時（境界）", hour: 14, wantTimeScore: 15},
-		{name: "午後15時（境界）", hour: 15, wantTimeScore: 15},
-		{name: "夕方16時（境界）", hour: 16, wantTimeScore: 22},
-		{name: "夕方19時（境界）", hour: 19, wantTimeScore: 22},
-		{name: "夜20時（境界）", hour: 20, wantTimeScore: 12},
-		{name: "夜22時（境界）", hour: 22, wantTimeScore: 12},
-		{name: "深夜23時（その他）", hour: 23, wantTimeScore: 8},
-		{name: "深夜0時（その他）", hour: 0, wantTimeScore: 8},
-		{name: "深夜3時（その他）", hour: 3, wantTimeScore: 8},
-	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			now := timeAtHour(tt.hour)
-			result := uc.Calculate(nil, nil, now)
-			assert.Equal(t, tt.wantTimeScore, result.TimeScore, "hour=%d のタイムスコア", tt.hour)
-		})
-	}
-}
-
-// ─── TestCalculateWeatherScore ───────────────────────────────────────────────
-
-func TestCalculateWeatherScore(t *testing.T) {
-	t.Parallel()
-
-	uc := newUsecase()
-	// 時間帯と潮汐は固定（nil tide, 固定時間）して天気スコアのみ検証する
-
-	tests := []struct {
-		name             string
-		windSpeed        float64
-		pressure         float64
-		wantWeatherScore int
-	}{
-		{name: "無風・基準気圧", windSpeed: 0, pressure: 1013, wantWeatherScore: 35},
-		{name: "弱風（≤3m/s）", windSpeed: 3.0, pressure: 1013, wantWeatherScore: 35},
-		{name: "やや風（>3m/s）", windSpeed: 4.0, pressure: 1013, wantWeatherScore: 33},
-		{name: "中風（>5m/s）", windSpeed: 6.0, pressure: 1013, wantWeatherScore: 29},
-		{name: "強風（>7m/s）", windSpeed: 8.0, pressure: 1013, wantWeatherScore: 23},
-		{name: "暴風（>10m/s）", windSpeed: 11.0, pressure: 1013, wantWeatherScore: 15},
-		{name: "気圧差11hPa（>10）", windSpeed: 0, pressure: 1024, wantWeatherScore: 31},
-		{name: "気圧差16hPa（>15）", windSpeed: 0, pressure: 1029, wantWeatherScore: 27},
-		{name: "暴風＋低気圧（フロア0）", windSpeed: 11.0, pressure: 990, wantWeatherScore: 7},
-		{name: "nilと同様の期待値確認用：直接nil渡し", windSpeed: 0, pressure: 0, wantWeatherScore: -1}, // このケースは別扱い
-	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if tt.wantWeatherScore == -1 {
-				// nil weather の場合は TestCalculate_NilInputs で検証済み。スキップ
-				t.Skip("nil weather は別テストで検証")
-			}
-			weather := &entity.WeatherData{
-				WindSpeed: tt.windSpeed,
-				Pressure:  tt.pressure,
-			}
-			result := uc.Calculate(weather, nil, timeAtHour(10))
-			assert.Equal(t, tt.wantWeatherScore, result.WeatherScore,
-				"windSpeed=%.1f pressure=%.1f", tt.windSpeed, tt.pressure)
-		})
-	}
-}
-
-// ─── TestCalculateTideScore ──────────────────────────────────────────────────
-
-func TestCalculateTideScore(t *testing.T) {
-	t.Parallel()
-
-	uc := newUsecase()
-	now := timeAtHour(10)
-	fixedWeather := &entity.WeatherData{WindSpeed: 0, Pressure: 1013}
-
-	tests := []struct {
-		name          string
-		tideType      string
-		minutesDiff   float64 // イベントとの時間差（分）
-		wantTideScore int
-	}{
-		{name: "30分以内", tideType: "", minutesDiff: 20, wantTideScore: 40},
-		{name: "30分ちょうど", tideType: "", minutesDiff: 30, wantTideScore: 40},
-		{name: "31分（>30）", tideType: "", minutesDiff: 31, wantTideScore: 35},
-		{name: "60分ちょうど", tideType: "", minutesDiff: 60, wantTideScore: 35},
-		{name: "61分（>60）", tideType: "", minutesDiff: 61, wantTideScore: 28},
-		{name: "90分ちょうど", tideType: "", minutesDiff: 90, wantTideScore: 28},
-		{name: "91分（>90）", tideType: "", minutesDiff: 91, wantTideScore: 20},
-		{name: "120分ちょうど", tideType: "", minutesDiff: 120, wantTideScore: 20},
-		{name: "121分（>120）", tideType: "", minutesDiff: 121, wantTideScore: 10},
-		// 大潮ボーナス（キャップ40を超えない）
-		{name: "大潮・30分以内 → キャップ40", tideType: "大潮", minutesDiff: 20, wantTideScore: 40},
-		{name: "大潮・60分以内 → 35+5=40", tideType: "大潮", minutesDiff: 45, wantTideScore: 40},
-		{name: "大潮・90分以内 → 28+5=33", tideType: "大潮", minutesDiff: 75, wantTideScore: 33},
-		{name: "大潮・120分以内 → 20+5=25", tideType: "大潮", minutesDiff: 110, wantTideScore: 25},
-		{name: "大潮・>120分 → 10+5=15", tideType: "大潮", minutesDiff: 200, wantTideScore: 15},
-		// 中潮ボーナス
-		{name: "中潮・90分以内 → 28+3=31", tideType: "中潮", minutesDiff: 75, wantTideScore: 31},
-		{name: "中潮・>120分 → 10+3=13", tideType: "中潮", minutesDiff: 200, wantTideScore: 13},
-	}
-
-	for _, tt := range tests {
-		tt := tt
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			eventTime := now.Add(time.Duration(-tt.minutesDiff) * time.Minute)
-			tide := tideOf(tt.tideType, []time.Time{eventTime}, nil)
-			result := uc.Calculate(fixedWeather, tide, now)
-			assert.Equal(t, tt.wantTideScore, result.TideScore,
-				"tideType=%s minutesDiff=%.0f", tt.tideType, tt.minutesDiff)
-		})
-	}
-}
-
-// ─── TestCalculate_TotalClamping ─────────────────────────────────────────────
-
-func TestCalculate_TotalClamping(t *testing.T) {
-	t.Parallel()
-
-	uc := newUsecase()
-
-	t.Run("合計は100を超えない", func(t *testing.T) {
-		// 最良条件：早朝4時 + 大潮 + 30分以内 + 無風基準気圧
-		now := timeAtHour(4)
-		eventTime := now.Add(-10 * time.Minute)
-		tide := tideOf("大潮", []time.Time{eventTime}, nil)
-		weather := &entity.WeatherData{WindSpeed: 0, Pressure: 1013}
-
-		result := uc.Calculate(weather, tide, now)
-		assert.LessOrEqual(t, result.Total, 100, "合計スコアは100以下")
-	})
-
-	t.Run("合計は0未満にならない", func(t *testing.T) {
-		// 最悪条件：暴風・極低気圧
-		now := timeAtHour(13)
-		tide := tideOf("小潮", nil, nil)
-		weather := &entity.WeatherData{WindSpeed: 20.0, Pressure: 960}
-
-		result := uc.Calculate(weather, tide, now)
-		assert.GreaterOrEqual(t, result.Total, 0, "合計スコアは0以上")
-	})
-}
-
-// ─── TestCalculate_RankMatchesTotal ──────────────────────────────────────────
-
-func TestCalculate_RankMatchesTotal(t *testing.T) {
-	t.Parallel()
-
-	uc := newUsecase()
-	now := timeAtHour(10)
-
-	result := uc.Calculate(nil, nil, now)
-
-	// Rank が Total から導出されていることを確認
-	expectedRank := entity.GetScoreRank(result.Total)
-	assert.Equal(t, expectedRank, result.Rank, "Rank は Total から正しく導出されるべき")
-}
-
-// ─── TestCalculate_EmptyTideEvents ───────────────────────────────────────────
-
-func TestCalculate_EmptyTideEvents(t *testing.T) {
-	t.Parallel()
-
-	uc := newUsecase()
-	now := timeAtHour(10)
-
-	// イベントが空スライス（nil でない）の場合
-	tide := tideOf("小潮", nil, nil)
-	weather := &entity.WeatherData{WindSpeed: 0, Pressure: 1013}
-
-	result := uc.Calculate(weather, tide, now)
-
-	require.NotNil(t, result)
-	// イベントなしの場合は最小スコア10点
-	assert.Equal(t, 10, result.TideScore, "イベントなしの場合は10点（デフォルト>120分扱い）")
-}
-
-// ─── TestCalculate_LowTidesOnly ──────────────────────────────────────────────
-
-func TestCalculate_LowTidesOnly(t *testing.T) {
-	t.Parallel()
-
-	uc := newUsecase()
-	now := timeAtHour(10)
-
-	// 干潮イベントのみ（高潮イベントなし）
-	eventTime := now.Add(-25 * time.Minute)
-	tide := tideOf("", nil, []time.Time{eventTime})
-	weather := &entity.WeatherData{WindSpeed: 0, Pressure: 1013}
-
-	result := uc.Calculate(weather, tide, now)
-
-	// 干潮イベントの25分差 → 40点（≤30分）
-	assert.Equal(t, 40, result.TideScore, "干潮イベントも正しく参照されるべき")
-}
-
-// ─── TestCalculate_ExplanationContent ────────────────────────────────────────
-
-func TestCalculate_ExplanationContent(t *testing.T) {
-	t.Parallel()
-
-	uc := newUsecase()
-	now := timeAtHour(6)
-
-	eventTime := now.Add(-20 * time.Minute)
-	tide := tideOf("大潮", []time.Time{eventTime}, nil)
-	weather := &entity.WeatherData{
-		WindSpeed: 2.5,
-		Pressure:  1013,
-	}
-
-	result := uc.Calculate(weather, tide, now)
-
-	assert.Contains(t, result.Explanation, "大潮", "Explanation に潮回りを含む")
-	assert.Contains(t, result.Explanation, "2.5", "Explanation に風速を含む")
-}
-
-// tideOf は潮回りと満潮・干潮の時刻だけを持つ1日分の潮汐を作る。
-func tideOf(name string, flood, ebb []time.Time) *entity.TideData {
-	toEvents := func(ts []time.Time) []entity.TideEvent {
-		out := make([]entity.TideEvent, len(ts))
-		for i, t := range ts {
-			out[i] = entity.TideEvent{UnixMs: t.UnixMilli()}
+func wait(ctx context.Context, block chan struct{}, delay time.Duration) error {
+	if delay > 0 {
+		select {
+		case <-time.After(delay):
+		case <-ctx.Done():
+			return ctx.Err()
 		}
-		return out
 	}
-	return &entity.TideData{Days: []entity.DailyTide{{
-		Moon:  entity.MoonInfo{Title: name},
-		Flood: toEvents(flood),
-		Ebb:   toEvents(ebb),
-	}}}
+	if block != nil {
+		select {
+		case <-block:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+type memCache struct {
+	mu sync.Mutex
+	m  map[string][]byte
+}
+
+func newMemCache() *memCache { return &memCache{m: map[string][]byte{}} }
+
+func (c *memCache) Get(_ context.Context, k string) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.m[k], nil
+}
+
+func (c *memCache) Set(_ context.Context, k string, v []byte, _ time.Duration) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.m[k] = v
+	return nil
+}
+
+func newUC(w *fakeWeather, td *fakeTide, c Cache, timeout time.Duration) *ScoreUsecase {
+	u := NewScoreUsecase(w, td, c, timeout)
+	u.now = func() time.Time { return at(6, 30) }
+	return u
+}
+
+var today = Query{Lat: 35.6762, Lon: 139.6503, PrefectureCode: "13", PortCode: "2", Date: "2026-11-27"}
+
+func TestGetScore_ConcurrentRequestsCallUpstreamOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w, td := &fakeWeather{block: make(chan struct{})}, &fakeTide{block: make(chan struct{})}
+		u := newUC(w, td, newMemCache(), time.Minute)
+
+		const n = 20
+		results := make([]*Result, n)
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Go(func() { results[i], errs[i] = u.GetScore(t.Context(), today) })
+		}
+		synctest.Wait() // 全員が待ちに入るまで
+		close(w.block)
+		close(td.block)
+		wg.Wait()
+
+		assert.EqualValues(t, 1, w.calls.Load(), "天気は1回")
+		assert.EqualValues(t, 1, td.calls.Load(), "潮汐は1回")
+		for i := range n {
+			require.NoError(t, errs[i])
+			assert.Equal(t, 85, results[i].Score.Score)
+		}
+	})
+}
+
+func TestGetScore_DifferentKeysAreNotMerged(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w, td := &fakeWeather{delay: time.Second}, &fakeTide{delay: time.Second}
+		u := newUC(w, td, newMemCache(), time.Minute)
+		other := today
+		other.PortCode = "3"
+
+		var wg sync.WaitGroup
+		wg.Go(func() { _, _ = u.GetScore(t.Context(), today) })
+		wg.Go(func() { _, _ = u.GetScore(t.Context(), other) })
+		wg.Wait()
+
+		assert.EqualValues(t, 2, w.calls.Load())
+	})
+}
+
+func TestGetScore_FirstCallerCancelDoesNotFailOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w, td := &fakeWeather{delay: time.Second}, &fakeTide{delay: time.Second}
+		u := newUC(w, td, newMemCache(), time.Minute)
+
+		first, cancel := context.WithCancel(t.Context())
+		var wg sync.WaitGroup
+		var firstErr, secondErr error
+		var second *Result
+		wg.Go(func() { _, firstErr = u.GetScore(first, today) })
+		synctest.Wait()
+		wg.Go(func() { second, secondErr = u.GetScore(t.Context(), today) })
+		synctest.Wait()
+		cancel()
+		wg.Wait()
+
+		require.ErrorIs(t, firstErr, context.Canceled)
+		require.NoError(t, secondErr)
+		assert.Equal(t, 85, second.Score.Score)
+		assert.EqualValues(t, 1, w.calls.Load())
+	})
+}
+
+func TestGetScore_DeadlineExceededIsUpstreamTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w, td := &fakeWeather{block: make(chan struct{})}, &fakeTide{block: make(chan struct{})}
+		u := newUC(w, td, newMemCache(), 5*time.Second)
+
+		_, err := u.GetScore(t.Context(), today)
+
+		var ue *domain.UpstreamError
+		require.ErrorAs(t, err, &ue)
+		assert.Equal(t, domain.UpstreamTimeout, ue.Kind)
+		assert.True(t, ue.Retryable)
+		assert.True(t, w.deadline.Load(), "期限が天気の呼び出しまで渡る")
+		assert.True(t, td.deadline.Load(), "期限が潮汐の呼び出しまで渡る")
+		synctest.Wait() // 計算の goroutine も期限で終わる
+		assert.True(t, w.done.Load())
+		assert.True(t, td.done.Load())
+	})
+}
+
+func TestGetScore_CallerDeadlineShorterThanTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w, td := &fakeWeather{block: make(chan struct{})}, &fakeTide{block: make(chan struct{})}
+		u := newUC(w, td, newMemCache(), time.Minute)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+
+		_, err := u.GetScore(ctx, today)
+
+		var ue *domain.UpstreamError
+		require.ErrorAs(t, err, &ue)
+		assert.Equal(t, domain.UpstreamTimeout, ue.Kind)
+		// 待っている側が諦めても計算は残りの要求のために続くので、終わらせてから抜ける
+		close(w.block)
+		close(td.block)
+		synctest.Wait()
+	})
+}
+
+func TestGetScore_PartialFailures(t *testing.T) {
+	weatherErr := &domain.UpstreamError{Kind: domain.UpstreamServerError, StatusCode: 500}
+	tideErr := &domain.UpstreamError{Kind: domain.UpstreamRateLimited, StatusCode: 429}
+	tests := []struct {
+		name       string
+		wErr, tErr error
+		want       error
+	}{
+		{"天気だけ失敗は天気の失敗", weatherErr, nil, weatherErr},
+		{"潮汐だけ失敗は潮汐の失敗", nil, tideErr, tideErr},
+		{"両方失敗は天気の失敗", weatherErr, tideErr, weatherErr},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// 失敗する側が先に終わり、成功する（または遅く失敗する）側を待つことを確かめる
+				w, td := &fakeWeather{err: tt.wErr, delay: 10 * time.Second}, &fakeTide{err: tt.tErr}
+				if tt.tErr != nil && tt.wErr != nil {
+					td.delay = 20 * time.Second // 両方失敗は、潮汐が遅くても天気を理由にする
+				}
+				if tt.wErr != nil && tt.tErr == nil {
+					w.delay = 0
+					td.delay = 10 * time.Second
+				}
+				cache := newMemCache()
+				u := newUC(w, td, cache, time.Minute)
+
+				_, err := u.GetScore(t.Context(), today)
+
+				require.Error(t, err)
+				assert.Same(t, tt.want, errors.Unwrap(err))
+				assert.True(t, w.done.Load(), "天気の完了まで待つ")
+				assert.True(t, td.done.Load(), "潮汐の完了まで待つ")
+				assert.Empty(t, cache.m, "失敗はスコアのキャッシュに載せない")
+			})
+		})
+	}
+}
+
+func TestGetScore_BothFailedDoesNotCancelOther(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// 天気が先に失敗しても、潮汐の呼び出しは取り消されず最後まで走る
+		w, td := &fakeWeather{err: errors.New("boom")}, &fakeTide{delay: 5 * time.Second}
+		u := newUC(w, td, newMemCache(), time.Minute)
+
+		_, err := u.GetScore(t.Context(), today)
+
+		require.Error(t, err)
+		assert.True(t, td.done.Load())
+	})
+}
+
+func TestGetScore_Cache(t *testing.T) {
+	t.Run("2回目はキャッシュ", func(t *testing.T) {
+		w, td := &fakeWeather{}, &fakeTide{}
+		u := newUC(w, td, newMemCache(), time.Minute)
+
+		first, err := u.GetScore(t.Context(), today)
+		require.NoError(t, err)
+		second, err := u.GetScore(t.Context(), today)
+		require.NoError(t, err)
+
+		assert.False(t, first.CacheHit)
+		assert.False(t, first.FromCache, "潮汐が上流から来たので false")
+		assert.True(t, second.CacheHit)
+		assert.False(t, second.FromCache, "保存した時点の値")
+		assert.Equal(t, first.Score.Score, second.Score.Score)
+		assert.True(t, first.Score.CalculatedAt.Equal(second.Score.CalculatedAt))
+		assert.EqualValues(t, 1, w.calls.Load())
+		assert.EqualValues(t, 1, td.calls.Load())
+	})
+
+	t.Run("skipCache は読まず書かない", func(t *testing.T) {
+		w, td := &fakeWeather{}, &fakeTide{}
+		cache := newMemCache()
+		u := newUC(w, td, cache, time.Minute)
+		q := today
+		q.SkipCache = true
+
+		for range 2 {
+			res, err := u.GetScore(t.Context(), q)
+			require.NoError(t, err)
+			assert.False(t, res.CacheHit)
+		}
+
+		assert.EqualValues(t, 2, w.calls.Load())
+		assert.Empty(t, cache.m)
+	})
+
+	t.Run("壊れたキャッシュは無視して計算する", func(t *testing.T) {
+		w, td := &fakeWeather{}, &fakeTide{}
+		cache := newMemCache()
+		u := newUC(w, td, cache, time.Minute)
+		cache.m["score:35.68:139.65:13:2:2026-11-27:06:30"] = []byte("{")
+
+		res, err := u.GetScore(t.Context(), today)
+
+		require.NoError(t, err)
+		assert.False(t, res.CacheHit)
+	})
+
+	t.Run("今日は 30 分の枠でキーを切る", func(t *testing.T) {
+		cache := newMemCache()
+		u := newUC(&fakeWeather{}, &fakeTide{}, cache, time.Minute)
+
+		_, err := u.GetScore(t.Context(), today)
+		require.NoError(t, err)
+
+		assert.Contains(t, cache.m, "score:35.68:139.65:13:2:2026-11-27:06:30")
+	})
+}
+
+func TestGetScore_OtherDayUses9amJST(t *testing.T) {
+	cache := newMemCache()
+	u := newUC(&fakeWeather{}, &fakeTide{}, cache, time.Minute)
+	q := today
+	q.Date = "2026-11-28"
+
+	res, err := u.GetScore(t.Context(), q)
+
+	require.NoError(t, err)
+	assert.True(t, res.Score.CalculatedAt.Equal(time.Date(2026, 11, 28, 9, 0, 0, 0, jst)))
+	assert.Contains(t, cache.m, "score:35.68:139.65:13:2:2026-11-28", "枠は付けない")
+}
+
+func TestGetScore_InvalidDate(t *testing.T) {
+	u := newUC(&fakeWeather{}, &fakeTide{}, newMemCache(), time.Minute)
+	q := today
+	q.Date = "2026-02-30"
+
+	_, err := u.GetScore(t.Context(), q)
+
+	require.Error(t, err)
+}
+
+func TestAsTimeout(t *testing.T) {
+	up := &domain.UpstreamError{Kind: domain.UpstreamClientError}
+	other := errors.New("boom")
+	assert.Same(t, up, asTimeout(up))
+	assert.Same(t, other, asTimeout(other))
+	var ue *domain.UpstreamError
+	require.ErrorAs(t, asTimeout(context.DeadlineExceeded), &ue)
+	assert.Equal(t, domain.UpstreamTimeout, ue.Kind)
+	// 上流のエラーに期限切れが入っていても、分類済みならそのまま
+	wrapped := &domain.UpstreamError{Kind: domain.UpstreamNetworkError, Err: context.DeadlineExceeded}
+	assert.Same(t, wrapped, asTimeout(wrapped))
 }

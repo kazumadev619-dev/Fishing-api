@@ -13,6 +13,7 @@ import (
 type openAPIServer struct {
 	*WeatherHandler
 	*TideHandler
+	*ScoreHandler
 }
 
 var _ openapi.StrictServerInterface = (*openAPIServer)(nil)
@@ -20,14 +21,15 @@ var _ openapi.StrictServerInterface = (*openAPIServer)(nil)
 // RegisterOpenAPI は api/openapi.yaml に定義したルートを Gin ルーターへ登録する。
 // 生成されたラッパーは必須クエリの欠落や型変換失敗時にハンドラを呼ばず ErrorHandler へ落とすため、
 // ルートごとのフォールバックで段2（Next 互換）と同じ評価順・エラー文言を返す（ADR 0008）。
-func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler) {
+func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler, sc *ScoreHandler) {
 	srv := openapi.NewStrictHandler(&openAPIServer{
 		WeatherHandler: w,
 		TideHandler:    t,
+		ScoreHandler:   sc,
 	}, nil)
 
 	// GinServerOptions.Middlewares はクエリのバインド後に走るため、グループのミドルウェアにする。
-	openapi.RegisterHandlersWithOptions(r.Group("", firstQueryValueOnly), srv, openapi.GinServerOptions{
+	openapi.RegisterHandlersWithOptions(r.Group("", firstQueryValueOnly, serverTiming), srv, openapi.GinServerOptions{
 		ErrorHandler: func(c *gin.Context, err error, statusCode int) {
 			ctx := c.Request.Context()
 			switch c.FullPath() {
@@ -53,6 +55,8 @@ func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler) {
 					errMsg = err.Error()
 				}
 				writeOpenAPIResponse(ctx, tideBadRequest(errMsg).VisitGetTideResponse(c.Writer))
+			case "/api/scores":
+				scoresFallback(c, sc, err)
 			default:
 				c.JSON(statusCode, openapi.ErrorResponse{Error: err.Error()})
 			}
@@ -109,4 +113,20 @@ func tideStatusFromClassified(status int, resp openapi.ErrorResponse) openapi.Ge
 	default:
 		return openapi.GetTide502JSONResponse(resp)
 	}
+}
+
+// scoresFallback は /api/scores で、生成ラッパーが必須クエリの欠落や型変換の失敗でハンドラを呼ばなかったときの応答。
+func scoresFallback(c *gin.Context, sc *ScoreHandler, err error) {
+	ctx := c.Request.Context()
+	if sc != nil && !sc.apiConfigured {
+		writeOpenAPIResponse(ctx, notConfiguredScores(ctx).VisitGetScoresResponse(c.Writer))
+		return
+	}
+	msg := err.Error()
+	if _, _, parseErr := validator.ParseAndValidateCoordinates(c.Query("lat"), c.Query("lon")); parseErr != nil {
+		msg = parseErr.Error()
+	} else if q := scoresQueryError(c.Query("prefectureCode"), c.Query("portCode"), scoresDate(c.Query("date"))); q != "" {
+		msg = q
+	}
+	writeOpenAPIResponse(ctx, scoresBadRequest(msg).VisitGetScoresResponse(c.Writer))
 }
