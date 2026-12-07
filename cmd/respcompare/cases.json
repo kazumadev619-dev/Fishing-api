@@ -1,0 +1,21 @@
+{
+  "headers": ["Content-Type", "Cache-Control", "X-From-Cache"],
+  "ignore": {
+    "weather": ["fetchedAt", "fromCache", "data.dataTime"],
+    "tide": ["meta.fetchedAt", "meta.fromCache", "data.dataTime"],
+    "scores": ["score.calculatedAt", "fromCache"]
+  },
+  "cases": [
+    {"name": "現在の天気", "route": "weather", "path": "/api/weather", "query": {"lat": "35.6762", "lon": "139.6503"}},
+    {"name": "予報", "route": "weather", "path": "/api/weather", "query": {"lat": "35.6762", "lon": "139.6503", "type": "forecast", "units": "imperial"}},
+    {"name": "lat が範囲外", "route": "weather", "path": "/api/weather", "query": {"lat": "91", "lon": "139.6503"}},
+    {"name": "type が誤り", "route": "weather", "path": "/api/weather", "query": {"lat": "35.6762", "lon": "139.6503", "type": "hourly"}},
+    {"name": "潮汐 週", "route": "tide", "path": "/api/conditions/tide", "query": {"prefectureCode": "13", "portCode": "1"}},
+    {"name": "潮汐 日付と日", "route": "tide", "path": "/api/conditions/tide", "query": {"prefectureCode": "13", "portCode": "1", "date": "2026-12-07", "range": "day"}},
+    {"name": "潮汐 range が誤り", "route": "tide", "path": "/api/conditions/tide", "query": {"prefectureCode": "13", "portCode": "1", "range": "year"}},
+    {"name": "潮汐 portCode なし", "route": "tide", "path": "/api/conditions/tide", "query": {"prefectureCode": "13"}},
+    {"name": "スコア", "route": "scores", "path": "/api/scores", "query": {"lat": "35.6762", "lon": "139.6503", "prefectureCode": "13", "portCode": "1"}},
+    {"name": "スコア date が誤り", "route": "scores", "path": "/api/scores", "query": {"lat": "35.6762", "lon": "139.6503", "prefectureCode": "13", "portCode": "1", "date": "2026-02-30"}},
+    {"name": "スコア portCode の形が誤り", "route": "scores", "path": "/api/scores", "query": {"lat": "35.6762", "lon": "139.6503", "prefectureCode": "13", "portCode": "a-b"}}
+  ]
+}
