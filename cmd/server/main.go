@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -23,10 +24,14 @@ import (
 	"github.com/kazumadev619-dev/fishing-api/internal/usecase/auth"
 	"github.com/kazumadev619-dev/fishing-api/internal/usecase/favorite"
 	"github.com/kazumadev619-dev/fishing-api/internal/usecase/location"
+	"github.com/kazumadev619-dev/fishing-api/internal/usecase/score"
 	"github.com/kazumadev619-dev/fishing-api/internal/usecase/tide"
 	"github.com/kazumadev619-dev/fishing-api/internal/usecase/weather"
 	"github.com/kazumadev619-dev/fishing-api/pkg/jwtutil"
 )
+
+// scoreTimeout は /api/scores 1件に掛ける期限。上流の1回 10 秒・リトライ 3 回（外部クライアント）より長く、超えたら 504 にする。
+const scoreTimeout = 45 * time.Second
 
 // jwtManagerAdapter は *jwtutil.Manager を auth.JWTManager インターフェースに適合させる
 type jwtManagerAdapter struct{ m *jwtutil.Manager }
@@ -85,6 +90,7 @@ func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) *
 	authUC := auth.NewAuthUsecase(userRepo, tokenRepo, emailClient, &jwtManagerAdapter{m: jwtManager}, cfg.Server.AppBaseURL)
 	weatherUC := weather.NewWeatherUsecase(weatherClient, cacheClient)
 	tideUC := tide.NewTideUsecase(tideClient, cacheClient)
+	scoreUC := score.NewScoreUsecase(weatherUC, tideUC, cacheClient, scoreTimeout)
 	locationUC := location.NewLocationUsecase(mapsClient, cacheClient)
 	favoriteUC := favorite.NewFavoriteUsecase(favoriteRepo)
 
@@ -93,6 +99,7 @@ func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) *
 		Auth:     handler.NewAuthHandler(authUC),
 		Weather:  handler.NewWeatherHandler(weatherUC, cfg.External.OpenWeatherAPIKey != ""),
 		Tide:     handler.NewTideHandler(tideUC),
+		Score:    handler.NewScoreHandler(scoreUC, cfg.External.OpenWeatherAPIKey != ""),
 		Location: handler.NewLocationHandler(locationUC),
 		Favorite: handler.NewFavoriteHandler(favoriteUC),
 	}

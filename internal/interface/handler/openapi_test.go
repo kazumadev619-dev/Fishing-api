@@ -105,6 +105,7 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 		apiConfigured bool
 		setupWeather  func(m *MockWeatherUsecase)
 		setupTide     func(m *MockTideUsecase)
+		setupScore    func(m *MockScoreUsecase)
 		wantStatus    int
 		noToken       bool // 内部トークンのミドルウェアを通し、ヘッダー無しで呼ぶ
 	}{
@@ -113,6 +114,76 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			url:        "/api/weather?lat=35.68&lon=139.69",
 			noToken:    true,
 			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:       "scores 401",
+			url:        "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2",
+			noToken:    true,
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name:          "scores 200",
+			url:           "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
+			apiConfigured: true,
+			setupScore: func(m *MockScoreUsecase) {
+				m.On("GetScore", mock.Anything, mock.Anything).Return(sampleScore(), nil)
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:          "scores 200 (skipCache)",
+			url:           "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27&skipCache=true",
+			apiConfigured: true,
+			setupScore: func(m *MockScoreUsecase) {
+				m.On("GetScore", mock.Anything, mock.Anything).Return(sampleScore(), nil)
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:          "scores 400 (range error)",
+			url:           "/api/scores?lat=999&lon=139.69&prefectureCode=13&portCode=2",
+			apiConfigured: true,
+			wantStatus:    http.StatusBadRequest,
+		},
+		{
+			name:          "scores 400 (wrapper missing param)",
+			url:           "/api/scores?lat=35.68&lon=139.69&portCode=2",
+			apiConfigured: true,
+			wantStatus:    http.StatusBadRequest,
+		},
+		{
+			name:          "scores 500",
+			url:           "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
+			apiConfigured: true,
+			setupScore: func(m *MockScoreUsecase) {
+				m.On("GetScore", mock.Anything, mock.Anything).Return(nil, errors.New("boom"))
+			},
+			wantStatus: http.StatusInternalServerError,
+		},
+		{
+			name:          "scores 502",
+			url:           "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
+			apiConfigured: true,
+			setupScore: func(m *MockScoreUsecase) {
+				m.On("GetScore", mock.Anything, mock.Anything).
+					Return(nil, &domain.UpstreamError{Kind: domain.UpstreamServerError, StatusCode: 503, Retryable: true})
+			},
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:       "scores 503 (API_NOT_CONFIGURED)",
+			url:        "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2",
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name:          "scores 504",
+			url:           "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
+			apiConfigured: true,
+			setupScore: func(m *MockScoreUsecase) {
+				m.On("GetScore", mock.Anything, mock.Anything).
+					Return(nil, &domain.UpstreamError{Kind: domain.UpstreamTimeout, Retryable: true})
+			},
+			wantStatus: http.StatusGatewayTimeout,
 		},
 		{
 			name:       "tide 401",
@@ -270,6 +341,10 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			gin.SetMode(gin.TestMode)
 			mw := &MockWeatherUsecase{}
 			mt := &MockTideUsecase{}
+			ms := &MockScoreUsecase{}
+			if tt.setupScore != nil {
+				tt.setupScore(ms)
+			}
 			if tt.setupWeather != nil {
 				tt.setupWeather(mw)
 			}
@@ -282,7 +357,7 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			if tt.noToken {
 				routes = r.Group("", middleware.InternalToken("test-internal-token-secret-32byte"))
 			}
-			RegisterOpenAPI(routes, NewWeatherHandler(mw, tt.apiConfigured), NewTideHandler(mt))
+			RegisterOpenAPI(routes, NewWeatherHandler(mw, tt.apiConfigured), NewTideHandler(mt), NewScoreHandler(ms, tt.apiConfigured))
 
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, tt.url, nil)
 			w := httptest.NewRecorder()
@@ -291,6 +366,7 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			validate(t, req, w, tt.wantStatus)
 			mw.AssertExpectations(t)
 			mt.AssertExpectations(t)
+			ms.AssertExpectations(t)
 		})
 	}
 }

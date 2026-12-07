@@ -1,5 +1,5 @@
 # Fishing-api の HTTP API の仕様。Go（oapi-codegen）と Next（openapi-typescript）の型は、ここから生成する。
-# 範囲は段ごとに広げる（ADR 0008）。いまは段2で Next に合わせた weather と tide だけを書く。
+# 範囲は段ごとに広げる（ADR 0008）。いまは Next に合わせた weather・tide・scores を書く。
 openapi: 3.0.3
 info:
   title: Fishing-api
@@ -78,6 +78,63 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TideResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+        "504": { $ref: "#/components/responses/Error" }
+  /api/scores:
+    get:
+      operationId: getScores
+      summary: 釣りやすさスコア
+      description: |
+        OpenWeatherMap のキーが無ければ、クエリを確かめる前に 503（API_NOT_CONFIGURED）を返す。
+        クエリの誤りは、lat と lon、prefectureCode と portCode の有無、それぞれの形、date の順に確かめる。
+        天気と潮汐は並べて取る。どちらかが失敗したら、もう片方の完了を待ってから失敗にする
+        （両方失敗なら天気の失敗を理由にする）。スコアは、両方取れたときだけ出す。
+        date が今日（JST）なら現在時刻で、今日以外なら JST 9:00 で計算する。
+        Server-Timing（scores;dur=ミリ秒）は、内部トークンの 401 を除く応答に付く。
+      parameters:
+        - name: lat
+          in: query
+          required: true
+          schema: { type: number, format: double, minimum: -90, maximum: 90 }
+        - name: lon
+          in: query
+          required: true
+          schema: { type: number, format: double, minimum: -180, maximum: 180 }
+        - name: prefectureCode
+          in: query
+          required: true
+          schema: { type: string, pattern: "^[0-9]{1,2}$" }
+        - name: portCode
+          in: query
+          required: true
+          schema: { type: string, pattern: "^[a-zA-Z0-9]+$" }
+        - name: date
+          in: query
+          description: 省略すると JST の今日
+          schema: { type: string, format: date, x-go-type: string }
+        - name: skipCache
+          in: query
+          description: true のときだけ、スコアのキャッシュを読まず、書かない。天気と潮汐のキャッシュは使う（Next と同じ）
+          schema: { type: string }
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              description: キャッシュを使ったら private, max-age=1800、skipCache=true なら no-store
+              required: true
+              schema: { type: string, enum: ["private, max-age=1800", "no-store"] }
+            X-From-Cache:
+              description: スコアをキャッシュから返したか
+              required: true
+              schema: { type: string, enum: ["true", "false"] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScoringResponse" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
@@ -226,6 +283,38 @@ components:
         main: { type: string }
         description: { type: string }
         icon: { type: string }
+    ScoringResponse:
+      type: object
+      required: [score, fromCache]
+      properties:
+        score: { $ref: "#/components/schemas/FishingScore" }
+        fromCache:
+          type: boolean
+          description: 天気と潮汐がどちらもキャッシュから来たか（スコアのキャッシュに入った時点の値）
+    FishingScore:
+      description: Next の FishingScore（src/types/scoring.ts）と同じ形
+      type: object
+      required: [score, rank, components, explanation, bestComponent, worstComponent, calculatedAt]
+      properties:
+        score: { type: integer, minimum: 0, maximum: 100 }
+        rank: { type: string, enum: [excellent, good, fair, poor, bad] }
+        components: { $ref: "#/components/schemas/ScoreComponents" }
+        explanation: { type: string }
+        bestComponent: { $ref: "#/components/schemas/ScoreComponentName" }
+        worstComponent: { $ref: "#/components/schemas/ScoreComponentName" }
+        tideName: { type: string, description: 潮回り。当日の潮汐が無ければキーごと出さない }
+        moonAge: { type: string, description: 月齢（tide736 の文字列のまま）。当日の潮汐が無ければキーごと出さない }
+        calculatedAt: { $ref: "#/components/schemas/Timestamp" }
+    ScoreComponents:
+      type: object
+      required: [tide, weather, time]
+      properties:
+        tide: { type: number, format: double, description: 0〜40。小数を含む }
+        weather: { type: number, format: double, description: 0〜35 }
+        time: { type: number, format: double, description: 0〜25 }
+    ScoreComponentName:
+      type: string
+      enum: [tide, weather, time]
     TideResponse:
       type: object
       required: [status, data, meta]
