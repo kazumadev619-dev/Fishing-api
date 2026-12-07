@@ -144,6 +144,11 @@ linters:
           - funlen
           - gosec
           - revive
+      # panic・context.Background/TODO を許すのは cmd（プロセスの起点）だけ
+      - path: ^cmd/
+        linters:
+          - forbidigo
+        text: (panic|context\.(Background|TODO))
       # 生成コードは除外（パスベースで全 linter を抑止）
       - path: db/generated/
         text: ".*"
