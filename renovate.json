@@ -20,6 +20,12 @@
       "automergeStrategy": "merge-commit"
     },
     {
+      "description": "golang のパッチを、マイナーと別に出す。既定のままだとマイナーが出ている間はパッチが作られず、マイナーを手でマージするまで止まる。版を探す段階で効くので matchUpdateTypes は付けない",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["golang"],
+      "separateMinorPatch": true
+    },
+    {
       "description": "golang イメージのマイナーは CI で試されない（CI の Go は go.mod の版）。まとめた PR の自動マージを止めないよう別グループにして手でマージする。パッチは上のルールのまま自動。このルールはパッチとマイナーのルールより後に置く（後のルールが勝つため）",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["golang"],
