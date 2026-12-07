@@ -14,6 +14,7 @@ type openAPIServer struct {
 	*WeatherHandler
 	*TideHandler
 	*ScoreHandler
+	*PortHandler
 }
 
 var _ openapi.StrictServerInterface = (*openAPIServer)(nil)
@@ -21,11 +22,12 @@ var _ openapi.StrictServerInterface = (*openAPIServer)(nil)
 // RegisterOpenAPI は api/openapi.yaml に定義したルートを Gin ルーターへ登録する。
 // 生成されたラッパーは必須クエリの欠落や型変換失敗時にハンドラを呼ばず ErrorHandler へ落とすため、
 // ルートごとのフォールバックで段2（Next 互換）と同じ評価順・エラー文言を返す（ADR 0008）。
-func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler, sc *ScoreHandler) {
+func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler, sc *ScoreHandler, p *PortHandler) {
 	srv := openapi.NewStrictHandler(&openAPIServer{
 		WeatherHandler: w,
 		TideHandler:    t,
 		ScoreHandler:   sc,
+		PortHandler:    p,
 	}, nil)
 
 	// GinServerOptions.Middlewares はクエリのバインド後に走るため、グループのミドルウェアにする。
