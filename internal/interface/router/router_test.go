@@ -27,6 +27,7 @@ func buildRouter() *gin.Engine {
 		Weather:  handler.NewWeatherHandler(nil, false),
 		Tide:     handler.NewTideHandler(nil),
 		Score:    handler.NewScoreHandler(nil, false),
+		Port:     handler.NewPortHandler(nil),
 		Location: handler.NewLocationHandler(nil),
 		Favorite: handler.NewFavoriteHandler(nil),
 	}
@@ -51,6 +52,7 @@ func TestNew_RegistersAllRoutes(t *testing.T) {
 		"GET /api/weather",
 		"GET /api/conditions/tide",
 		"GET /api/scores",
+		"GET /api/ports",
 		"GET /api/locations/search",
 		"GET /api/favorites",
 		"POST /api/favorites",
@@ -105,6 +107,7 @@ func TestNew_RelayRoutesRequireInternalToken(t *testing.T) {
 		{name: "weather: クエリ欠落より先に 401", url: "/api/weather", want: http.StatusUnauthorized},
 		{name: "tide: クエリ欠落の 400 より先に 401", url: "/api/conditions/tide", want: http.StatusUnauthorized},
 		{name: "tide: 形の誤りの 400 より先に 401", url: "/api/conditions/tide?prefectureCode=x&portCode=2", want: http.StatusUnauthorized},
+		{name: "ports: トークンが無ければ 401", url: "/api/ports", want: http.StatusUnauthorized},
 		{name: "weather: 正しいトークンならハンドラに届く", url: "/api/weather", token: valid, want: http.StatusServiceUnavailable},
 		{name: "tide: 正しいトークンならハンドラに届く", url: "/api/conditions/tide", token: valid, want: http.StatusBadRequest},
 	}

@@ -106,9 +106,19 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 		setupWeather  func(m *MockWeatherUsecase)
 		setupTide     func(m *MockTideUsecase)
 		setupScore    func(m *MockScoreUsecase)
+		ports         stubPortLister
 		wantStatus    int
 		noToken       bool // 内部トークンのミドルウェアを通し、ヘッダー無しで呼ぶ
 	}{
+		{
+			name:       "ports 200（null の項目あり）",
+			url:        "/api/ports?prefecture_code=13",
+			ports:      stubPortLister{ports: []*entity.Port{{Name: "芝浦", PrefectureCode: "13", PortCode: "2"}}},
+			wantStatus: http.StatusOK,
+		},
+		{name: "ports 401", url: "/api/ports", noToken: true, wantStatus: http.StatusUnauthorized},
+		{name: "ports 500", url: "/api/ports", ports: stubPortLister{err: errors.New("boom")}, wantStatus: http.StatusInternalServerError},
+		{name: "ports 503", url: "/api/ports", ports: stubPortLister{err: domain.ErrDBUnavailable}, wantStatus: http.StatusServiceUnavailable},
 		{
 			name:       "weather 401",
 			url:        "/api/weather?lat=35.68&lon=139.69",
@@ -357,7 +367,7 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			if tt.noToken {
 				routes = r.Group("", middleware.InternalToken("test-internal-token-secret-32byte"))
 			}
-			RegisterOpenAPI(routes, NewWeatherHandler(mw, tt.apiConfigured), NewTideHandler(mt), NewScoreHandler(ms, tt.apiConfigured))
+			RegisterOpenAPI(routes, NewWeatherHandler(mw, tt.apiConfigured), NewTideHandler(mt), NewScoreHandler(ms, tt.apiConfigured), NewPortHandler(&tt.ports))
 
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, tt.url, nil)
 			w := httptest.NewRecorder()

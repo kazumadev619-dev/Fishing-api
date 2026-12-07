@@ -37,7 +37,7 @@ func (m *MockWeatherUsecase) GetForecast(ctx context.Context, lat, lon float64, 
 func serveWeather(m *MockWeatherUsecase, url string) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	RegisterOpenAPI(r, NewWeatherHandler(m, true), nil, nil)
+	RegisterOpenAPI(r, NewWeatherHandler(m, true), nil, nil, nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, url, nil))
 	return w
@@ -182,7 +182,7 @@ func TestWeatherHandler_NotConfigured(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	m := &MockWeatherUsecase{}
 	r := gin.New()
-	RegisterOpenAPI(r, NewWeatherHandler(m, false), nil, nil)
+	RegisterOpenAPI(r, NewWeatherHandler(m, false), nil, nil, nil)
 
 	for _, url := range []string{"/api/weather?lat=35&lon=139", "/api/weather?lat=999&type=bogus"} {
 		w := httptest.NewRecorder()
