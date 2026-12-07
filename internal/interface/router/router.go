@@ -1,6 +1,10 @@
 package router
 
 import (
+	"log/slog"
+	"net/http"
+	"runtime/debug"
+
 	"github.com/gin-gonic/gin"
 	"github.com/kazumadev619-dev/fishing-api/internal/interface/handler"
 	"github.com/kazumadev619-dev/fishing-api/internal/interface/middleware"
@@ -16,10 +20,20 @@ type Handlers struct {
 	Favorite *handler.FavoriteHandler
 }
 
+func logPanic(c *gin.Context, rec any) {
+	slog.ErrorContext(c.Request.Context(), "panic recovered",
+		"method", c.Request.Method, "path", c.Request.URL.Path, "panic", rec, "stack", string(debug.Stack()))
+	c.AbortWithStatus(http.StatusInternalServerError)
+}
+
 func New(handlers *Handlers, jwtManager *jwtutil.Manager, internalTokenSecret string) *gin.Engine {
 	r := gin.New()
-	r.Use(gin.Logger())
-	r.Use(gin.Recovery())
+	// クエリには verify-email の token などが入るので、ログにはパスまでしか出さない。
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: true}))
+	// gin.Recovery は要求行をクエリごとダンプするので、出力先を nil にして自分で出す。
+	r.Use(gin.CustomRecoveryWithWriter(nil, logPanic))
+	// 末尾スラッシュの転送は、デバッグモードで転送先の URL をクエリごと出す。
+	r.RedirectTrailingSlash = false
 
 	r.GET("/health", handler.HealthCheck)
 	// weather・tide・scores は Next が中継するルート。内部トークンはクエリの検証より先に確かめる。
