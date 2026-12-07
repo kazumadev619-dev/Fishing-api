@@ -5,7 +5,7 @@
   "semanticCommits": "disabled",
   "commitMessagePrefix": "⬆️ package:",
   "minimumReleaseAge": "3 days",
-  "prConcurrentLimit": 5,
+  "prConcurrentLimit": 10,
   "labels": ["dependencies"],
   "assignees": ["kazumadev619-dev"],
   "osvVulnerabilityAlerts": true,
@@ -18,6 +18,14 @@
       "groupName": "all non-major dependencies",
       "automerge": true,
       "automergeStrategy": "merge-commit"
+    },
+    {
+      "description": "golang イメージのマイナーは CI で試されない（CI の Go は go.mod の版）。まとめた PR の自動マージを止めないよう別グループにして手でマージする。パッチは上のルールのまま自動。このルールはパッチとマイナーのルールより後に置く（後のルールが勝つため）",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["golang"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "golang minor",
+      "automerge": false
     },
     {
       "description": "メジャーとパッケージの置き換えは個別 PR。Dependency Dashboard で承認したものだけ作る",
