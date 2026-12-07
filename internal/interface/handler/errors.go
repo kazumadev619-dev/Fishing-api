@@ -18,7 +18,7 @@ var upstreamMessages = map[domain.UpstreamErrorKind]string{
 	domain.UpstreamTimeout:      "通信がタイムアウトしました。インターネット接続を確認して、もう一度お試しください。",
 	domain.UpstreamRateLimited:  "API の使用制限に達しました。数分後にお試しください。",
 	domain.UpstreamServerError:  "サーバーで問題が発生しました。サポートに連絡してください。",
-	domain.UpstreamClientError:  "リクエストが無効です。入力内容を確認してください。",
+	domain.UpstreamClientError:  "一時的に利用できません。時間をおいて再度お試しください。",
 	domain.UpstreamNetworkError: "ネットワーク接続を確認してください。",
 }
 

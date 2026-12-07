@@ -105,7 +105,7 @@ func (h *TideHandler) GetTide(ctx context.Context, req openapi.GetTideRequestObj
 	}
 	return openapi.GetTide200JSONResponse{
 		Body: openapi.TideResponse{
-			Status: openapi.N200,
+			Status: openapi.TideResponseStatusN200,
 			Data:   toTideData(data),
 			Meta:   openapi.CacheMeta{FromCache: fromCache, FetchedAt: isoTime(time.Now())},
 		},

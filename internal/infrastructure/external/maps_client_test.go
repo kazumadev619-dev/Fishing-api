@@ -2,132 +2,72 @@ package external
 
 import (
 	"context"
-	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/kazumadev619-dev/fishing-api/internal/domain"
+	"github.com/kazumadev619-dev/fishing-api/internal/domain/entity"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func geocodeOKBody() map[string]interface{} {
-	return map[string]interface{}{
-		"status": "OK",
-		"results": []map[string]interface{}{
-			{
-				"formatted_address": "静岡県静岡市",
-				"geometry": map[string]interface{}{
-					"location": map[string]interface{}{
-						"lat": 34.9769,
-						"lng": 138.3831,
-					},
-				},
-				"address_components": []map[string]interface{}{
-					{
-						"long_name": "静岡県",
-						"types":     []string{"administrative_area_level_1", "political"},
-					},
-					{
-						"long_name": "静岡市",
-						"types":     []string{"locality", "political"},
-					},
-				},
-			},
-		},
-	}
+const geocodeOKBody = `{"status":"OK","results":[
+ {"place_id":"p1","formatted_address":"日本、静岡県静岡市","geometry":{"location":{"lat":34.9769,"lng":138.3831},"location_type":"APPROXIMATE"},
+  "address_components":[
+   {"long_name":"追手町","short_name":"追手町","types":["route"]},
+   {"long_name":"静岡市","short_name":"静岡市","types":["locality","political"]},
+   {"long_name":"静岡県","short_name":"静岡県","types":["administrative_area_level_1","political"]},
+   {"long_name":"日本","short_name":"JP","types":["country","political"]}]},
+ {"place_id":"p2","formatted_address":"2件目","geometry":{"location":{"lat":1,"lng":2},"location_type":"ROOFTOP"},"address_components":[]}]}`
+
+func mapsClientFor(t *testing.T, body string) *MapsClient {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/maps/api/geocode/json", r.URL.Path)
+		// Next と同じクエリ（address・language・key）だけを送る。
+		assert.Equal(t, "address=%E9%9D%99%E5%B2%A1&key=test-key&language=ja", r.URL.RawQuery)
+		_, err := io.WriteString(w, body)
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(server.Close)
+	return newMapsClientWithHTTPClient("test-key", server.URL, &http.Client{})
 }
 
 func TestMapsClient_SearchLocations(t *testing.T) {
+	results, err := mapsClientFor(t, geocodeOKBody).SearchLocations(context.Background(), "静岡", 1)
+	require.NoError(t, err)
+	assert.Equal(t, []*entity.LocationSearchResult{{
+		PlaceID: "p1", FormattedAddress: "日本、静岡県静岡市", Latitude: 34.9769, Longitude: 138.3831, LocationType: "APPROXIMATE",
+		AddressComponents: entity.AddressComponents{Country: "JP", Prefecture: "静岡県", City: "静岡市", Street: "追手町"},
+	}}, results)
+
+	empty, err := mapsClientFor(t, `{"status":"ZERO_RESULTS","results":[]}`).SearchLocations(context.Background(), "静岡", 10)
+	require.NoError(t, err)
+	assert.NotNil(t, empty)
+	assert.Empty(t, empty)
+}
+
+// 分類は Next の src/lib/googleMapsClient.ts の createGeocodingApiError と同じ。
+func TestMapsClient_StatusErrors(t *testing.T) {
 	tests := []struct {
-		name           string
-		statusCode     int
-		responseBody   map[string]interface{}
-		limit          int
-		wantErr        bool
-		wantLen        int
-		wantName       string
-		wantLat        float64
-		wantLon        float64
-		wantPrefecture string
+		status    string
+		kind      domain.UpstreamErrorKind
+		retryable bool
 	}{
-		{
-			name:           "正常取得",
-			statusCode:     http.StatusOK,
-			responseBody:   geocodeOKBody(),
-			limit:          5,
-			wantErr:        false,
-			wantLen:        1,
-			wantName:       "静岡県静岡市",
-			wantLat:        34.9769,
-			wantLon:        138.3831,
-			wantPrefecture: "静岡県",
-		},
-		{
-			name:       "ZERO_RESULTS",
-			statusCode: http.StatusOK,
-			responseBody: map[string]interface{}{
-				"status":  "ZERO_RESULTS",
-				"results": []map[string]interface{}{},
-			},
-			limit:   5,
-			wantErr: false,
-			wantLen: 0,
-		},
-		{
-			name:       "APIエラー(REQUEST_DENIED)",
-			statusCode: http.StatusOK,
-			responseBody: map[string]interface{}{
-				"status":  "REQUEST_DENIED",
-				"results": []map[string]interface{}{},
-			},
-			limit:   5,
-			wantErr: true,
-		},
-		{
-			name:         "limit制限",
-			statusCode:   http.StatusOK,
-			responseBody: geocodeOKBody(),
-			limit:        0,
-			wantErr:      false,
-			wantLen:      0,
-		},
-		{
-			name:       "HTTP503エラー",
-			statusCode: http.StatusServiceUnavailable,
-			limit:      5,
-			wantErr:    true,
-		},
+		{"OVER_QUERY_LIMIT", domain.UpstreamRateLimited, false},
+		{"REQUEST_DENIED", domain.UpstreamClientError, false},
+		{"INVALID_REQUEST", domain.UpstreamClientError, false},
+		{"UNKNOWN_ERROR", domain.UpstreamServerError, true},
 	}
-
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/maps/api/geocode/json", r.URL.Path)
-				assert.NotEmpty(t, r.URL.Query().Get("address"))
-				w.WriteHeader(tt.statusCode)
-				if tt.responseBody != nil {
-					json.NewEncoder(w).Encode(tt.responseBody)
-				}
-			}))
-			defer server.Close()
-
-			client := newMapsClientWithHTTPClient("test-key", server.URL, &http.Client{})
-			results, err := client.SearchLocations(context.Background(), "静岡", tt.limit)
-
-			if tt.wantErr {
-				assert.Error(t, err)
-				assert.Nil(t, results)
-			} else {
-				require.NoError(t, err)
-				assert.Len(t, results, tt.wantLen)
-				if tt.wantLen > 0 {
-					assert.Equal(t, tt.wantName, results[0].Name)
-					assert.Equal(t, tt.wantLat, results[0].Latitude)
-					assert.Equal(t, tt.wantLon, results[0].Longitude)
-					assert.Equal(t, tt.wantPrefecture, results[0].Prefecture)
-				}
-			}
+		t.Run(tt.status, func(t *testing.T) {
+			_, err := mapsClientFor(t, `{"status":"`+tt.status+`","results":[]}`).SearchLocations(context.Background(), "静岡", 10)
+			var ue *domain.UpstreamError
+			require.ErrorAs(t, err, &ue)
+			assert.Equal(t, tt.kind, ue.Kind)
+			assert.Equal(t, tt.retryable, ue.Retryable)
 		})
 	}
 }

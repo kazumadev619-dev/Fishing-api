@@ -33,7 +33,7 @@ func (m *MockScoreUsecase) GetScore(ctx context.Context, q score.Query) (*score.
 func serveScores(uc ScoreFetcher, apiConfigured bool, url string) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	RegisterOpenAPI(r, nil, nil, NewScoreHandler(uc, apiConfigured), nil)
+	RegisterOpenAPI(r, nil, nil, NewScoreHandler(uc, apiConfigured), nil, nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, url, nil))
 	return w

@@ -38,9 +38,9 @@ func New(handlers *Handlers, jwtManager *jwtutil.Manager, internalTokenSecret st
 	r.RedirectTrailingSlash = false
 
 	r.GET("/health", handler.HealthCheck)
-	// weather・tide・scores・ports は Next が中継するルート。内部トークンはクエリの検証より先に確かめる。
+	// weather・tide・scores・ports・locations/search は Next が中継するルート。内部トークンはクエリの検証より先に確かめる。
 	relay := r.Group("", middleware.InternalToken(internalTokenSecret))
-	handler.RegisterOpenAPI(relay, handlers.Weather, handlers.Tide, handlers.Score, handlers.Port)
+	handler.RegisterOpenAPI(relay, handlers.Weather, handlers.Tide, handlers.Score, handlers.Port, handlers.Location)
 
 	api := r.Group("/api")
 	{
@@ -51,8 +51,6 @@ func New(handlers *Handlers, jwtManager *jwtutil.Manager, internalTokenSecret st
 			authGroup.POST("/refresh", handlers.Auth.RefreshToken)
 			authGroup.GET("/verify-email", handlers.Auth.VerifyEmail)
 		}
-
-		api.GET("/locations/search", handlers.Location.Search)
 
 		protected := api.Group("").Use(middleware.JWTAuth(jwtManager))
 		{

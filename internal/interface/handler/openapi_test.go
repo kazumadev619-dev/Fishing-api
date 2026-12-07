@@ -116,6 +116,10 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			ports:      stubPortLister{ports: []*entity.Port{{Name: "芝浦", PrefectureCode: "13", PortCode: "2"}}},
 			wantStatus: http.StatusOK,
 		},
+		{name: "search 200", url: "/api/locations/search?q=ab", apiConfigured: true, wantStatus: http.StatusOK},
+		{name: "search 400（q が無い）", url: "/api/locations/search", apiConfigured: true, wantStatus: http.StatusBadRequest},
+		{name: "search 401", url: "/api/locations/search?q=ab", noToken: true, wantStatus: http.StatusUnauthorized},
+		{name: "search 503", url: "/api/locations/search?q=ab", wantStatus: http.StatusServiceUnavailable},
 		{name: "ports 401", url: "/api/ports", noToken: true, wantStatus: http.StatusUnauthorized},
 		{name: "ports 500", url: "/api/ports", ports: stubPortLister{err: errors.New("boom")}, wantStatus: http.StatusInternalServerError},
 		{name: "ports 503", url: "/api/ports", ports: stubPortLister{err: domain.ErrDBUnavailable}, wantStatus: http.StatusServiceUnavailable},
@@ -367,7 +371,7 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			if tt.noToken {
 				routes = r.Group("", middleware.InternalToken("test-internal-token-secret-32byte"))
 			}
-			RegisterOpenAPI(routes, NewWeatherHandler(mw, tt.apiConfigured), NewTideHandler(mt), NewScoreHandler(ms, tt.apiConfigured), NewPortHandler(&tt.ports))
+			RegisterOpenAPI(routes, NewWeatherHandler(mw, tt.apiConfigured), NewTideHandler(mt), NewScoreHandler(ms, tt.apiConfigured), NewPortHandler(&tt.ports), NewLocationHandler(&stubSearcher{}, tt.apiConfigured))
 
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, tt.url, nil)
 			w := httptest.NewRecorder()

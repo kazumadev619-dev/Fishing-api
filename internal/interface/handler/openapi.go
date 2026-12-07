@@ -15,6 +15,7 @@ type openAPIServer struct {
 	*TideHandler
 	*ScoreHandler
 	*PortHandler
+	*LocationHandler
 }
 
 var _ openapi.StrictServerInterface = (*openAPIServer)(nil)
@@ -22,12 +23,13 @@ var _ openapi.StrictServerInterface = (*openAPIServer)(nil)
 // RegisterOpenAPI は api/openapi.yaml に定義したルートを Gin ルーターへ登録する。
 // 生成されたラッパーは必須クエリの欠落や型変換失敗時にハンドラを呼ばず ErrorHandler へ落とすため、
 // ルートごとのフォールバックで段2（Next 互換）と同じ評価順・エラー文言を返す（ADR 0008）。
-func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler, sc *ScoreHandler, p *PortHandler) {
+func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler, sc *ScoreHandler, p *PortHandler, l *LocationHandler) {
 	srv := openapi.NewStrictHandler(&openAPIServer{
-		WeatherHandler: w,
-		TideHandler:    t,
-		ScoreHandler:   sc,
-		PortHandler:    p,
+		WeatherHandler:  w,
+		TideHandler:     t,
+		ScoreHandler:    sc,
+		PortHandler:     p,
+		LocationHandler: l,
 	}, nil)
 
 	// GinServerOptions.Middlewares はクエリのバインド後に走るため、グループのミドルウェアにする。
@@ -59,6 +61,14 @@ func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler, sc *Score
 				writeOpenAPIResponse(ctx, tideBadRequest(errMsg).VisitGetTideResponse(c.Writer))
 			case "/api/scores":
 				scoresFallback(c, sc, err)
+			case "/api/locations/search":
+				// 生成ラッパーが弾くのは、q が無いときだけ。
+				if l != nil && !l.apiConfigured {
+					writeOpenAPIResponse(ctx, searchNotConfigured(ctx).VisitSearchLocationsResponse(c.Writer))
+					return
+				}
+				_, msg := searchQuery(c.Query("q"), c.Query("limit"))
+				writeOpenAPIResponse(ctx, searchBadRequest(msg).VisitSearchLocationsResponse(c.Writer))
 			default:
 				c.JSON(statusCode, openapi.ErrorResponse{Error: err.Error()})
 			}

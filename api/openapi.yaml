@@ -1,5 +1,5 @@
 # Fishing-api の HTTP API の仕様。Go（oapi-codegen）と Next（openapi-typescript）の型は、ここから生成する。
-# 範囲は段ごとに広げる（ADR 0008）。いまは Next に合わせた weather・tide・scores・ports を書く。
+# 範囲は段ごとに広げる（ADR 0008）。いまは Next に合わせた weather・tide・scores・ports・locations/search を書く。
 openapi: 3.0.3
 info:
   title: Fishing-api
@@ -160,6 +160,43 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+  /api/locations/search:
+    get:
+      operationId: searchLocations
+      summary: 地名か住所から場所を探す
+      description: |
+        Google Maps のキーが無ければ、クエリを確かめる前に 503（API_NOT_CONFIGURED）を返す。
+        クエリの誤りは、q の有無、2文字以上、200文字以下、制御文字、limit の形、limit が1以上の順に確かめる。
+        文字数は JavaScript の length と同じく UTF-16 の単位で数える。
+        上流には前後の空白を除いた q を送り、japan も 日本 も含まなければ ", Japan" を足す。
+        空白を除くと2文字に満たない q は 500 になる（Next と同じ）。
+        Server-Timing（locations-search;dur=ミリ秒）は、内部トークンの 401 を除く応答に付く。
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 200 }
+        - name: limit
+          in: query
+          description: 数字だけ。省略か空なら10。50を超える値は50にする
+          schema: { type: string, pattern: "^[0-9]+$", default: "10" }
+      responses:
+        "200":
+          description: 成功。当たる場所が無ければ data は空
+          headers:
+            Cache-Control:
+              description: キャッシュから返したら private, max-age=3600、上流から取ったら private, max-age=300
+              required: true
+              schema: { type: string, enum: ["private, max-age=3600", "private, max-age=300"] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocationSearchResponse" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+        "504": { $ref: "#/components/responses/Error" }
 components:
   responses:
     Error:
@@ -173,6 +210,43 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
   schemas:
+    LocationSearchResponse:
+      type: object
+      required: [status, data, meta]
+      properties:
+        status: { type: integer, enum: [200] }
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/LocationSearchResult" }
+        meta: { $ref: "#/components/schemas/LocationSearchMeta" }
+    LocationSearchMeta:
+      type: object
+      required: [query, count, fromCache, fetchedAt]
+      properties:
+        query: { type: string, description: 受け取った q のまま }
+        count: { type: integer }
+        fromCache: { type: boolean }
+        fetchedAt: { $ref: "#/components/schemas/Timestamp" }
+    LocationSearchResult:
+      description: Next の LocationSearchResult（src/types/location.ts）と同じ形
+      type: object
+      required: [place_id, formatted_address, latitude, longitude, address_components, location_type]
+      properties:
+        place_id: { type: string }
+        name: { type: string, description: 上流に無ければキーごと出さない }
+        formatted_address: { type: string }
+        latitude: { type: number, format: double }
+        longitude: { type: number, format: double }
+        address_components: { $ref: "#/components/schemas/LocationAddressComponents" }
+        location_type: { type: string, description: ROOFTOP・RANGE_INTERPOLATED・GEOMETRIC_CENTER・APPROXIMATE のどれか }
+    LocationAddressComponents:
+      type: object
+      description: 上流に無い項目はキーごと出さない
+      properties:
+        country: { type: string, description: 国コード（short_name） }
+        prefecture: { type: string }
+        city: { type: string }
+        street: { type: string }
     PortsResponse:
       type: object
       required: [ports, total]
