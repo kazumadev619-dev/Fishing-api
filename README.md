@@ -72,6 +72,8 @@ make run
 curl http://localhost:8080/health
 ```
 
+トレースは `OTEL_EXPORTER_OTLP_ENDPOINT` を設定したときだけ OTLP/HTTP で送る（未設定なら何も送らない）。
+
 そのほかのコマンドは [`Makefile`](Makefile) を参照。
 
 ## ドキュメント
