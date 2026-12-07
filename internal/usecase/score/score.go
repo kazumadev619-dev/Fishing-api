@@ -1,174 +1,202 @@
 package score
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
-	"math"
-	"slices"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
+
+	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 	"github.com/kazumadev619-dev/fishing-api/internal/domain/entity"
+	"github.com/kazumadev619-dev/fishing-api/pkg/validator"
 )
+
+// WeatherSource は現在の天気を取る。weather.WeatherUsecase が満たす。
+type WeatherSource interface {
+	GetCurrent(ctx context.Context, lat, lon float64, units string) (*entity.WeatherData, bool, error)
+}
+
+// TideSource は港の潮汐を取る。tide.TideUsecase が満たす。
+type TideSource interface {
+	GetTideData(ctx context.Context, prefCode, portCode, date, tideRange string) (*entity.TideData, bool, error)
+}
+
+// Cache はキャッシュストアのインターフェース。
+type Cache interface {
+	Get(ctx context.Context, key string) ([]byte, error)
+	Set(ctx context.Context, key string, value []byte, ttl time.Duration) error
+}
 
 const (
-	maxTideScore    = 40
-	maxWeatherScore = 35
-	maxTimeScore    = 25
+	scoreTTL = 30 * time.Minute
+	// scoreSlot は今日のスコアのキャッシュを切る時間の幅。scoreTTL に揃える（Next の SCORE_SLOT_MINUTES）。
+	scoreSlot = 30
+	// 天気は metric（風速が m/s）、潮汐は week で取る。Next の computeScore と同じ。
+	weatherUnits = "metric"
+	tideRange    = "week"
 )
 
-// ScoreUsecase は釣りやすさスコアを算出する純粋なロジックを担う。
-// 単独エンドポイントは持たず、将来の集約エンドポイント（例: /api/conditions）で
-// WeatherUsecase・TideUsecase と組み合わせて利用する想定。
-type ScoreUsecase struct{}
-
-// NewScoreUsecase は ScoreUsecase を生成するのだ。
-func NewScoreUsecase() *ScoreUsecase {
-	return &ScoreUsecase{}
+// Query は /api/scores の入力。値の形はハンドラが確かめ済みとする。
+type Query struct {
+	Lat, Lon       float64
+	PrefectureCode string
+	PortCode       string
+	Date           string // YYYY-MM-DD（JST）
+	SkipCache      bool
 }
 
-// Calculate は天気・潮汐・時間帯から FishingScore を算出するのだ。
-func (u *ScoreUsecase) Calculate(weather *entity.WeatherData, tide *entity.TideData, now time.Time) *entity.FishingScore {
-	tideScore := u.calculateTideScore(tide, now)
-	weatherScore := u.calculateWeatherScore(weather)
-	timeScore := u.calculateTimeScore(now)
-
-	total := tideScore + weatherScore + timeScore
-	if total > 100 {
-		total = 100
-	}
-	if total < 0 {
-		total = 0
-	}
-
-	return &entity.FishingScore{
-		Total:        total,
-		Rank:         entity.GetScoreRank(total),
-		TideScore:    tideScore,
-		WeatherScore: weatherScore,
-		TimeScore:    timeScore,
-		Explanation:  u.generateExplanation(tideScore, weatherScore, timeScore, tide, weather),
-	}
+// Result はスコアと、キャッシュの状態。
+type Result struct {
+	Score *entity.FishingScore
+	// FromCache は天気と潮汐がどちらもキャッシュから来たか。スコアのキャッシュに入った時点の値（Next の fromCache）。
+	FromCache bool
+	// CacheHit はスコアそのものをキャッシュから返したか（X-From-Cache）。
+	CacheHit bool
 }
 
-// calculateTideScore は潮汐スコアを算出するのだ（最大40点）。
-func (u *ScoreUsecase) calculateTideScore(tide *entity.TideData, now time.Time) int {
-	if tide == nil {
-		return maxTideScore / 2
-	}
+// ScoreUsecase は天気と潮汐を並べて取り、釣りやすさスコアを返す。
+// 同じキーの要求は1回にまとめ、期限は上流の呼び出しまで渡す。
+type ScoreUsecase struct {
+	weather WeatherSource
+	tide    TideSource
+	cache   Cache
+	timeout time.Duration
+	now     func() time.Time
+	group   singleflight.Group
+}
 
-	minMinutes := math.MaxFloat64
-	for _, day := range tide.Days {
-		for _, event := range slices.Concat(day.Flood, day.Ebb) {
-			diff := math.Abs(now.Sub(time.UnixMilli(event.UnixMs)).Minutes())
-			if diff < minMinutes {
-				minMinutes = diff
-			}
+// NewScoreUsecase は ScoreUsecase を生成する。timeout は1回の要求に掛ける期限で、超えたら UpstreamTimeout にする。
+func NewScoreUsecase(w WeatherSource, t TideSource, cache Cache, timeout time.Duration) *ScoreUsecase {
+	return &ScoreUsecase{weather: w, tide: t, cache: cache, timeout: timeout, now: time.Now}
+}
+
+type cachedScore struct {
+	Score     *entity.FishingScore
+	FromCache bool
+}
+
+// GetScore はスコアを返す。キャッシュに無ければ、同じキーの進行中の計算に相乗りする。
+func (u *ScoreUsecase) GetScore(ctx context.Context, q Query) (*Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, u.timeout)
+	defer cancel()
+
+	scoreTime, slot, err := resolveScoreTime(q.Date, u.now())
+	if err != nil {
+		return nil, err
+	}
+	key := cacheKey(q, slot)
+
+	if !q.SkipCache {
+		if c := u.readCache(ctx, key); c != nil {
+			return &Result{Score: c.Score, FromCache: c.FromCache, CacheHit: true}, nil
 		}
 	}
 
-	var baseScore int
-	switch {
-	case minMinutes <= 30:
-		baseScore = 40
-	case minMinutes <= 60:
-		baseScore = 35
-	case minMinutes <= 90:
-		baseScore = 28
-	case minMinutes <= 120:
-		baseScore = 20
-	default:
-		baseScore = 10
+	flightKey := key
+	if q.SkipCache {
+		flightKey = "skip:" + key // キャッシュを読む要求と混ぜない
 	}
+	// 計算は、最初の要求が取り消されても残りの要求のために続ける。期限だけ掛け直す。
+	ch := u.group.DoChan(flightKey, func() (any, error) {
+		cctx, ccancel := context.WithTimeout(context.WithoutCancel(ctx), u.timeout)
+		defer ccancel()
+		return u.compute(cctx, q, scoreTime, key)
+	})
 
-	bonus := 0
-	switch tideName(tide) {
-	case "大潮":
-		bonus = 5
-	case "中潮":
-		bonus = 3
-	}
-
-	result := baseScore + bonus
-	if result > maxTideScore {
-		result = maxTideScore
-	}
-	return result
-}
-
-// calculateWeatherScore は天気スコアを算出するのだ（最大35点）。
-func (u *ScoreUsecase) calculateWeatherScore(weather *entity.WeatherData) int {
-	if weather == nil {
-		return maxWeatherScore / 2
-	}
-
-	s := maxWeatherScore
-
-	switch {
-	case weather.WindSpeed > 10:
-		s -= 20
-	case weather.WindSpeed > 7:
-		s -= 12
-	case weather.WindSpeed > 5:
-		s -= 6
-	case weather.WindSpeed > 3:
-		s -= 2
-	}
-
-	pressureDiff := math.Abs(weather.Pressure - 1013.0)
-	switch {
-	case pressureDiff > 15:
-		s -= 8
-	case pressureDiff > 10:
-		s -= 4
-	}
-
-	if s < 0 {
-		s = 0
-	}
-	return s
-}
-
-// calculateTimeScore は時間帯スコアを算出するのだ（最大25点）。
-func (u *ScoreUsecase) calculateTimeScore(now time.Time) int {
-	hour := now.Hour()
-	switch {
-	case hour >= 4 && hour <= 7:
-		return 25
-	case hour >= 16 && hour <= 19:
-		return 22
-	case hour >= 8 && hour <= 10:
-		return 18
-	case hour >= 14 && hour <= 15:
-		return 15
-	case hour >= 20 && hour <= 22:
-		return 12
-	default:
-		return 8
+	select {
+	case <-ctx.Done():
+		return nil, asTimeout(ctx.Err())
+	case r := <-ch:
+		if r.Err != nil {
+			return nil, asTimeout(r.Err)
+		}
+		res, _ := r.Val.(*Result)
+		return res, nil
 	}
 }
 
-// generateExplanation はスコアの簡易説明文を生成するのだ。
-func (u *ScoreUsecase) generateExplanation(
-	tideScore, weatherScore, timeScore int,
-	tide *entity.TideData,
-	weather *entity.WeatherData,
-) string {
-	explanation := fmt.Sprintf("釣りやすさスコア：潮汐%d点＋天気%d点＋時間帯%d点", tideScore, weatherScore, timeScore)
+// compute は天気と潮汐を並べて取り、スコアを計算してキャッシュに書く。
+// Next の Promise.allSettled と同じく、片方が失敗しても、もう片方の完了まで待つ（成功した側は各キャッシュに載る）。
+// 失敗の理由は、天気が失敗していれば天気、そうでなければ潮汐にする。
+func (u *ScoreUsecase) compute(ctx context.Context, q Query, scoreTime time.Time, key string) (*Result, error) {
+	var (
+		g                   errgroup.Group // WithContext にしない: 片方の失敗でもう片方を取り消さない
+		w                   *entity.WeatherData
+		t                   *entity.TideData
+		wCached, tCached    bool
+		weatherErr, tideErr error
+	)
+	g.Go(func() error {
+		w, wCached, weatherErr = u.weather.GetCurrent(ctx, q.Lat, q.Lon, weatherUnits)
+		return nil
+	})
+	g.Go(func() error {
+		t, tCached, tideErr = u.tide.GetTideData(ctx, q.PrefectureCode, q.PortCode, q.Date, tideRange)
+		return nil
+	})
+	g.Wait() //nolint:errcheck,gosec // 各 goroutine は error を返さず、失敗は変数に持つ
 
-	if name := tideName(tide); name != "" {
-		explanation += fmt.Sprintf("。潮回り：%s", name)
+	if weatherErr != nil {
+		return nil, fmt.Errorf("getting weather for score: %w", weatherErr)
 	}
-	if weather != nil {
-		explanation += fmt.Sprintf("。風速：%.1fm/s", weather.WindSpeed)
+	if tideErr != nil {
+		return nil, fmt.Errorf("getting tide for score: %w", tideErr)
 	}
 
-	return explanation
+	res := &Result{Score: Calculate(t, w, scoreTime), FromCache: wCached && tCached}
+	if !q.SkipCache {
+		if b, err := json.Marshal(cachedScore{Score: res.Score, FromCache: res.FromCache}); err == nil {
+			u.cache.Set(ctx, key, b, scoreTTL) //nolint:errcheck,gosec // キャッシュへの書き込みの失敗は応答に影響しない
+		}
+	}
+	return res, nil
 }
 
-// tideName は最初の日の潮回り（大潮・中潮など）。無ければ空文字。
-// ponytail: 式は #27 で Next の式に置き換えるまでの仮の合わせ。
-func tideName(tide *entity.TideData) string {
-	if tide == nil || len(tide.Days) == 0 {
-		return ""
+func (u *ScoreUsecase) readCache(ctx context.Context, key string) *cachedScore {
+	b, _ := u.cache.Get(ctx, key) //nolint:errcheck // cache miss is acceptable
+	if b == nil {
+		return nil
 	}
-	return tide.Days[0].Moon.Title
+	var c cachedScore
+	if err := json.Unmarshal(b, &c); err != nil || c.Score == nil {
+		return nil
+	}
+	return &c
+}
+
+// asTimeout は期限切れを、ハンドラが 504 にする UpstreamError にする。ほかのエラーはそのまま返す。
+func asTimeout(err error) error {
+	var ue *domain.UpstreamError
+	if errors.As(err, &ue) || !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return &domain.UpstreamError{Kind: domain.UpstreamTimeout, Retryable: true, Err: err}
+}
+
+// resolveScoreTime はスコアの基準時刻と、キャッシュキーに足す時間枠を決める（Next の resolveScoreTime）。
+// 今日（JST）なら現在時刻で、30 分の枠を足す。今日以外は、その日の JST 9:00（new Date('YYYY-MM-DD') は UTC 0 時）で、枠は無い。
+func resolveScoreTime(date string, now time.Time) (time.Time, string, error) {
+	jn := now.In(jst)
+	if date == jn.Format("2006-01-02") {
+		return now, fmt.Sprintf("%02d:%02d", jn.Hour(), jn.Minute()/scoreSlot*scoreSlot), nil
+	}
+	t, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return time.Time{}, "", fmt.Errorf("parsing score date %q: %w", date, err)
+	}
+	return t, "", nil
+}
+
+// cacheKey の座標は小数 2 桁（約 1km）に丸める。天気がその精度でキャッシュされ、細かく切っても中身が変わらないため。
+func cacheKey(q Query, slot string) string {
+	key := fmt.Sprintf("score:%.2f:%.2f:%s:%s:%s",
+		validator.RoundCoordinate(q.Lat, 2), validator.RoundCoordinate(q.Lon, 2), q.PrefectureCode, q.PortCode, q.Date)
+	if slot != "" {
+		key += ":" + slot
+	}
+	return key
 }

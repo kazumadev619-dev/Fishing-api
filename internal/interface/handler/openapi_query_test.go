@@ -59,7 +59,7 @@ func TestRegisterOpenAPI_DuplicateQueryKeys(t *testing.T) {
 			tt.setup(mw, mt)
 
 			r := gin.New()
-			RegisterOpenAPI(r, NewWeatherHandler(mw, true), NewTideHandler(mt))
+			RegisterOpenAPI(r, NewWeatherHandler(mw, true), NewTideHandler(mt), nil)
 
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, tt.url, nil))
