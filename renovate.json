@@ -1,7 +1,47 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended",
-    "helpers:pinGitHubActionDigests"
+  "extends": ["config:recommended", "schedule:weekly", "helpers:pinGitHubActionDigests"],
+  "timezone": "Asia/Tokyo",
+  "semanticCommits": "disabled",
+  "commitMessagePrefix": "⬆️ package:",
+  "minimumReleaseAge": "3 days",
+  "prConcurrentLimit": 10,
+  "labels": ["dependencies"],
+  "assignees": ["kazumadev619-dev"],
+  "osvVulnerabilityAlerts": true,
+  "description": "platformAutomerge は false のままにする。GitHub の auto-merge に任せると必須のステータスチェックしか待たないので、Renovate 自身がブランチのチェックすべての成功を確かめてからマージする",
+  "platformAutomerge": false,
+  "packageRules": [
+    {
+      "description": "パッチとマイナーは1本の PR にまとめ、チェックが通れば merge commit で自動マージする。このリポジトリのワークフローには SHA256 の書き換えが要るツールは無いので、外す対象は無い",
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "all non-major dependencies",
+      "automerge": true,
+      "automergeStrategy": "merge-commit"
+    },
+    {
+      "description": "golang のパッチを、マイナーと別に出す。既定のままだとマイナーが出ている間はパッチが作られず、マイナーを手でマージするまで止まる。版を探す段階で効くので matchUpdateTypes は付けない",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["golang"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "golang イメージのマイナーは CI で試されない（CI の Go は go.mod の版）。まとめた PR の自動マージを止めないよう別グループにして手でマージする。パッチは上のルールのまま自動。このルールはパッチとマイナーのルールより後に置く（後のルールが勝つため）",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["golang"],
+      "matchUpdateTypes": ["minor"],
+      "groupName": "golang minor",
+      "automerge": false
+    },
+    {
+      "description": "メジャーとパッケージの置き換えは個別 PR。Dependency Dashboard で承認したものだけ作る",
+      "matchUpdateTypes": ["major", "replacement"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Docker Hub は公開日時（releaseTimestamp）を返さないことがあり、そのままでは minimumReleaseAge の pending が終わらない。公開日時が無い版だけ待たずに扱い、ある版は従来どおり3日待つ",
+      "matchDatasources": ["docker"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    }
   ]
 }
