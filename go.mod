@@ -1,6 +1,6 @@
 module github.com/kazumadev619-dev/fishing-api
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/getkin/kin-openapi v0.153.0
@@ -116,7 +116,7 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/arch v0.33.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/tools v0.53.0 // indirect
