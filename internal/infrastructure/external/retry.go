@@ -97,7 +97,7 @@ func (f *fetcher) attempt(ctx context.Context, rawURL string) ([]byte, error) {
 	}
 	resp, err := f.client.Do(req)
 	if err == nil {
-		defer resp.Body.Close() //nolint:errcheck // 読み終えた本文の close 失敗は結果に影響しない
+		defer resp.Body.Close() //nolint:errcheck // 応答本文の close 失敗は結果に影響しない
 		var body []byte
 		body, err = io.ReadAll(io.LimitReader(resp.Body, f.maxBody+1)) // 上限ちょうどと超過を見分けるため 1 バイト多く読む
 		if err == nil {

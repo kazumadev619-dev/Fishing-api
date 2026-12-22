@@ -239,15 +239,17 @@ func TestGetJSON_ResponseBodyLimit(t *testing.T) {
 	}
 }
 
-// 2xx 以外は、本文が上限を超えてもステータスで分類する。
+// 2xx 以外は、本文が上限を超えてもステータスで分類する（503 は今までどおりやり直す）。本文の終わりは待たない。
 // キーがログに残す長さの境目にかかっても、断片をエラー文に残さない。
 func TestGetJSON_ErrorBodyOverLimit(t *testing.T) {
 	const limit = 2 * maxErrorBody
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		w.WriteHeader(http.StatusUnauthorized)
+		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = w.Write([]byte(strings.Repeat(".", maxErrorBody-len(sentinel)/2) + r.URL.Query().Get("appid") + strings.Repeat(".", limit)))
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
 	}))
 	defer srv.Close()
 
@@ -257,9 +259,44 @@ func TestGetJSON_ErrorBodyOverLimit(t *testing.T) {
 
 	var ue *domain.UpstreamError
 	require.ErrorAs(t, err, &ue)
-	assert.Equal(t, domain.UpstreamClientError, ue.Kind)
-	assert.Equal(t, http.StatusUnauthorized, ue.StatusCode)
-	assert.Equal(t, int32(1), calls.Load())
+	assert.Equal(t, domain.UpstreamServerError, ue.Kind)
+	assert.Equal(t, http.StatusServiceUnavailable, ue.StatusCode)
+	assert.True(t, ue.Retryable)
+	assert.Equal(t, int32(4), calls.Load())
 	assert.Contains(t, err.Error(), "...")
 	assert.NotContains(t, err.Error(), sentinel[:4])
+}
+
+// gzip の本文が終わらなくても、展開後の大きさが上限を超えたら返り、本文を閉じてスパンを終える。
+func TestGetJSON_OverLimitClosesBody(t *testing.T) {
+	rec, _ := record(t)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Encoding", "gzip")
+		zw := gzip.NewWriter(w)
+		_, _ = zw.Write([]byte(strings.Repeat("x", 1000)))
+		_ = zw.Flush() // Close しないので gzip の終わりは届かないが、ここまでの分は展開できる
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	f := newFetcher(srv.Client())
+	f.attemptTimeout, f.backoff, f.maxBody = 2*time.Second, time.Millisecond, 100
+	err := f.getJSON(t.Context(), srv.URL, &struct{}{})
+
+	require.ErrorContains(t, err, "exceeds 100 bytes")
+	assert.Equal(t, int32(1), calls.Load())
+	assert.Len(t, rec.Ended(), 1)
+}
+
+func TestClients_DefaultResponseBodyLimit(t *testing.T) {
+	for name, f := range map[string]*fetcher{
+		"weather": NewWeatherClient(sentinel).fetch,
+		"tide":    NewTideClient().fetch,
+		"maps":    NewMapsClient(sentinel).fetch,
+	} {
+		assert.Equal(t, int64(maxResponseBody), f.maxBody, name)
+	}
 }
