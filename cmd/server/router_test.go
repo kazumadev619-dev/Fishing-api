@@ -36,7 +36,7 @@ func TestNewRouter_RoutesRequireInternalToken(t *testing.T) {
 		checked++
 		t.Run(route.Method+" "+route.Path, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), route.Method, param.ReplaceAllString(route.Path, "1"), nil))
+			r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), route.Method, param.ReplaceAllString(route.Path, "__test_param__"), nil))
 
 			assert.Equal(t, http.StatusUnauthorized, w.Code)
 			// JWTAuth の 401 と区別する。
