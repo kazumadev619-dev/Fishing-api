@@ -1,5 +1,7 @@
 # 認証フロー シーケンス図
 
+ここに書くルートは、[ADR 0006](adr/0006-incremental-migration-via-nextjs-bff.md) のとおり段9（#33）で作り直すまで使わないため、いまは登録していない。
+
 ## 1. ユーザー登録 (POST /api/auth/register)
 
 ```mermaid

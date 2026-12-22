@@ -160,7 +160,8 @@ Next の側は段を通るので、通しの時間はまだ測っていない。
 - 移行は、Flux の導入（secrets-encryption、cloudflared の namespace の移動、監視の追加を含む）→ Next → Fishing-api の順にする。Fishing-api は最初から Flux の形で作る。
 - 最初の Go の db-migrate の Job が流れる前に、[goose の手順](../goose-adopt-production.md)の「(a) 本番のスキーマと起点を比べる」と「(b) 版 0 と版 1 を適用済みにする」を終える。Secret の登録も先に済ませる。
 - Fishing-api の CI のテストのジョブは、`deploy.yml` より先に入れる（[#66](https://github.com/kazumadev619-dev/Fishing-api/pull/66) で追加した）。
-- 内部トークンが無いルート（`/api/auth/*`）を守るのは NetworkPolicy だけである。最初のデプロイで、Next 以外から届かないことを確かめる。
+- `/api/auth/*` は、[ADR 0006](0006-incremental-migration-via-nextjs-bff.md) のとおり段9（#33）で作り直すまで使わないため、登録しない。
+- 最初のデプロイで、Fishing-api に Next 以外から届かないことを確かめる。
 
 ### 置き換えた決定
 

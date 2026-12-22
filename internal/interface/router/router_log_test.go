@@ -26,10 +26,9 @@ func TestNew_LogsAndSpansOmitQuery(t *testing.T) {
 		name, target, wantLog string
 		wantStatus            int
 	}{
-		// usecase が nil なので、token を読んだあとで panic する
-		{"panic", "/api/auth/verify-email?token=" + dummy, "panic recovered", http.StatusInternalServerError},
+		{"panic", "/panic?token=" + dummy, "panic recovered", http.StatusInternalServerError},
 		{"broken pipe", "/broken-pipe?token=" + dummy, "/broken-pipe", http.StatusOK},
-		{"trailing slash", "/api/auth/verify-email/?token=" + dummy, "/api/auth/verify-email/", http.StatusNotFound},
+		{"trailing slash", "/api/weather/?token=" + dummy, "/api/weather/", http.StatusNotFound},
 		{"unknown path", "/nope?other=" + dummy, "/nope", http.StatusNotFound},
 	}
 
@@ -49,7 +48,8 @@ func TestNew_LogsAndSpansOmitQuery(t *testing.T) {
 			t.Cleanup(func() { otel.SetTracerProvider(tp) })
 			otel.SetTracerProvider(sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(spans)))
 
-			r := buildRouter() // otelgin は組み立てるときの TracerProvider を使う
+			r := buildRouter(t) // otelgin は組み立てるときの TracerProvider を使う
+			r.GET("/panic", func(*gin.Context) { panic("test") })
 			r.GET("/broken-pipe", func(*gin.Context) { panic(syscall.EPIPE) })
 			gin.SetMode(gin.DebugMode) // GIN_MODE を指定しないときの既定で、出力がいちばん多い
 
@@ -89,7 +89,7 @@ func TestNew_AccessLogTraceID(t *testing.T) {
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health?q=dummyplace", nil)
 			req.Header.Set("Traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
-			buildRouter().ServeHTTP(httptest.NewRecorder(), req)
+			buildRouter(t).ServeHTTP(httptest.NewRecorder(), req)
 
 			line := logs.String()
 			assert.NotContains(t, line, "dummyplace")

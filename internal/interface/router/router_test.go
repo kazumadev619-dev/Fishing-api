@@ -20,7 +20,8 @@ const testInternalSecret = "test-internal-token-secret-32byte"
 
 // buildRouter はルート登録の検証用に最小構成のルーターを組み立てる。
 // 各ハンドラーは usecase に依存せずルート登録のみ検証するため nil 依存で生成する。
-func buildRouter() *gin.Engine {
+func buildRouter(t *testing.T) *gin.Engine {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	handlers := &Handlers{
 		Auth:     handler.NewAuthHandler(nil),
@@ -32,11 +33,13 @@ func buildRouter() *gin.Engine {
 		Favorite: handler.NewFavoriteHandler(nil),
 	}
 	jwtManager := jwtutil.NewManager("access-secret", "refresh-secret")
-	return New(handlers, jwtManager, testInternalSecret)
+	r, err := New(handlers, jwtManager, testInternalSecret)
+	require.NoError(t, err)
+	return r
 }
 
 func TestNew_RegistersAllRoutes(t *testing.T) {
-	r := buildRouter()
+	r := buildRouter(t)
 
 	got := make(map[string]bool)
 	for _, ri := range r.Routes() {
@@ -45,18 +48,11 @@ func TestNew_RegistersAllRoutes(t *testing.T) {
 
 	want := []string{
 		"GET /health",
-		"POST /api/auth/register",
-		"POST /api/auth/login",
-		"POST /api/auth/refresh",
-		"GET /api/auth/verify-email",
 		"GET /api/weather",
 		"GET /api/conditions/tide",
 		"GET /api/scores",
 		"GET /api/ports",
 		"GET /api/locations/search",
-		"GET /api/favorites",
-		"POST /api/favorites",
-		"DELETE /api/favorites/:id",
 	}
 	for _, route := range want {
 		assert.True(t, got[route], "route %q should be registered", route)
@@ -65,24 +61,13 @@ func TestNew_RegistersAllRoutes(t *testing.T) {
 }
 
 func TestNew_HealthEndpoint(t *testing.T) {
-	r := buildRouter()
+	r := buildRouter(t)
 
 	w := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/health", nil)
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
-}
-
-func TestNew_ProtectedRouteRequiresAuth(t *testing.T) {
-	r := buildRouter()
-
-	w := httptest.NewRecorder()
-	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/favorites", nil)
-	r.ServeHTTP(w, req)
-
-	// JWT ミドルウェアがトークン無しのリクエストを 401 で弾くこと
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
 // 中継ルートは、クエリの 400 や API キー未設定の 503 より先に 401 を返す。
@@ -113,7 +98,7 @@ func TestNew_RelayRoutesRequireInternalToken(t *testing.T) {
 		{name: "tide: 正しいトークンならハンドラに届く", url: "/api/conditions/tide", token: valid, want: http.StatusBadRequest},
 	}
 
-	r := buildRouter()
+	r := buildRouter(t)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, tt.url, nil)
