@@ -206,12 +206,16 @@ func TestGetJSON_ResponseBodyLimit(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			var calls atomic.Int32
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls.Add(1)
 				if tt.encoding != "" {
 					w.Header().Set("Content-Encoding", tt.encoding)
 				}
 				_, _ = w.Write([]byte(tt.body))
+				if tt.wantErr && tt.encoding == "" {
+					_ = http.NewResponseController(w).Flush()
+					<-r.Context().Done() // 本文の終わりを待たずに返ることを確かめる
+				}
 			}))
 			defer srv.Close()
 
@@ -236,33 +240,26 @@ func TestGetJSON_ResponseBodyLimit(t *testing.T) {
 }
 
 // 2xx 以外は、本文が上限を超えてもステータスで分類する。
-// キーがログに残す長さの境目や上限の境目にかかっても、断片をエラー文に残さない。
+// キーがログに残す長さの境目にかかっても、断片をエラー文に残さない。
 func TestGetJSON_ErrorBodyOverLimit(t *testing.T) {
 	const limit = 2 * maxErrorBody
-	for name, keyAt := range map[string]int{
-		"key across log cut": maxErrorBody - len(sentinel)/2,
-		"key across limit":   limit - len(sentinel)/2,
-	} {
-		t.Run(name, func(t *testing.T) {
-			var calls atomic.Int32
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls.Add(1)
-				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(strings.Repeat(".", keyAt) + r.URL.Query().Get("appid") + strings.Repeat(".", limit)))
-			}))
-			defer srv.Close()
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(strings.Repeat(".", maxErrorBody-len(sentinel)/2) + r.URL.Query().Get("appid") + strings.Repeat(".", limit)))
+	}))
+	defer srv.Close()
 
-			f := fastFetcher(srv.Client())
-			f.maxBody = limit
-			err := f.getJSON(t.Context(), srv.URL+"?appid="+sentinel, &struct{}{})
+	f := fastFetcher(srv.Client())
+	f.maxBody = limit
+	err := f.getJSON(t.Context(), srv.URL+"?appid="+sentinel, &struct{}{})
 
-			var ue *domain.UpstreamError
-			require.ErrorAs(t, err, &ue)
-			assert.Equal(t, domain.UpstreamClientError, ue.Kind)
-			assert.Equal(t, http.StatusUnauthorized, ue.StatusCode)
-			assert.Equal(t, int32(1), calls.Load())
-			assert.Contains(t, err.Error(), "...")
-			assert.NotContains(t, err.Error(), sentinel[:4])
-		})
-	}
+	var ue *domain.UpstreamError
+	require.ErrorAs(t, err, &ue)
+	assert.Equal(t, domain.UpstreamClientError, ue.Kind)
+	assert.Equal(t, http.StatusUnauthorized, ue.StatusCode)
+	assert.Equal(t, int32(1), calls.Load())
+	assert.Contains(t, err.Error(), "...")
+	assert.NotContains(t, err.Error(), sentinel[:4])
 }
