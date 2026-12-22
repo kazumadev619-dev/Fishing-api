@@ -1,6 +1,8 @@
 package external
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"net/http"
@@ -159,7 +161,7 @@ func TestGetJSON_InvalidJSONIsServerError(t *testing.T) {
 
 // fastFetcher はテスト用に待ち時間を縮めた fetcher を返す。
 func fastFetcher(c *http.Client) *fetcher {
-	return &fetcher{client: c, attemptTimeout: 2 * time.Second, backoff: time.Millisecond}
+	return &fetcher{client: c, attemptTimeout: 2 * time.Second, backoff: time.Millisecond, maxBody: maxResponseBody}
 }
 
 // 2xx 以外の本文の先頭は、原因を追えるよう UpstreamError.Err に残す（ログ用。応答には出ない）。長い本文は切る。
@@ -177,4 +179,90 @@ func TestGetJSON_KeepsErrorBodyPrefix(t *testing.T) {
 	require.ErrorAs(t, err, &ue)
 	assert.Contains(t, ue.Err.Error(), `"message":"Invalid API key."`)
 	assert.Less(t, len(ue.Err.Error()), 700)
+}
+
+// 本文は上限ちょうどまで読む。超えたら、やり直さずに失敗にする。大きさは gzip を展開したあとで数える。
+func TestGetJSON_ResponseBodyLimit(t *testing.T) {
+	const plain = `{"ok":true}`
+	padded := `{"ok":true,"pad":"` + strings.Repeat("x", 1000) + `"}`
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, err := zw.Write([]byte(padded))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	require.Less(t, gz.Len(), 200)
+
+	tests := map[string]struct {
+		body     string
+		encoding string
+		maxBody  int
+		wantErr  bool
+	}{
+		"at limit":        {body: plain, maxBody: len(plain)},
+		"over limit":      {body: plain, maxBody: len(plain) - 1, wantErr: true},
+		"gzip at limit":   {body: gz.String(), encoding: "gzip", maxBody: len(padded)},
+		"gzip over limit": {body: gz.String(), encoding: "gzip", maxBody: len(padded) - 1, wantErr: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				if tt.encoding != "" {
+					w.Header().Set("Content-Encoding", tt.encoding)
+				}
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer srv.Close()
+
+			f := fastFetcher(srv.Client())
+			f.maxBody = int64(tt.maxBody)
+			var out struct{ OK bool }
+			err := f.getJSON(t.Context(), srv.URL, &out)
+
+			assert.Equal(t, int32(1), calls.Load())
+			if !tt.wantErr {
+				require.NoError(t, err)
+				assert.True(t, out.OK)
+				return
+			}
+			var ue *domain.UpstreamError
+			require.ErrorAs(t, err, &ue)
+			assert.Equal(t, domain.UpstreamServerError, ue.Kind)
+			assert.Equal(t, http.StatusBadGateway, ue.StatusCode)
+			assert.False(t, ue.Retryable)
+		})
+	}
+}
+
+// 2xx 以外は、本文が上限を超えてもステータスで分類する。
+// キーがログに残す長さの境目や上限の境目にかかっても、断片をエラー文に残さない。
+func TestGetJSON_ErrorBodyOverLimit(t *testing.T) {
+	const limit = 2 * maxErrorBody
+	for name, keyAt := range map[string]int{
+		"key across log cut": maxErrorBody - len(sentinel)/2,
+		"key across limit":   limit - len(sentinel)/2,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(strings.Repeat(".", keyAt) + r.URL.Query().Get("appid") + strings.Repeat(".", limit)))
+			}))
+			defer srv.Close()
+
+			f := fastFetcher(srv.Client())
+			f.maxBody = limit
+			err := f.getJSON(t.Context(), srv.URL+"?appid="+sentinel, &struct{}{})
+
+			var ue *domain.UpstreamError
+			require.ErrorAs(t, err, &ue)
+			assert.Equal(t, domain.UpstreamClientError, ue.Kind)
+			assert.Equal(t, http.StatusUnauthorized, ue.StatusCode)
+			assert.Equal(t, int32(1), calls.Load())
+			assert.Contains(t, err.Error(), "...")
+			assert.NotContains(t, err.Error(), sentinel[:4])
+		})
+	}
 }
