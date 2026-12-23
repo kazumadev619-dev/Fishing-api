@@ -3,7 +3,7 @@ package email
 import (
 	"fmt"
 
-	"github.com/resend/resend-go/v2"
+	"github.com/resend/resend-go/v4"
 )
 
 type EmailClient struct {
