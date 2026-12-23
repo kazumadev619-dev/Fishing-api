@@ -72,7 +72,7 @@ func main() {
 }
 
 // newRouter は依存を組み立てて、ルーターを返す。
-func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) *gin.Engine {
+func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) (*gin.Engine, error) {
 	// JWT
 	jwtManager := jwtutil.NewManager(cfg.JWT.AccessSecret, cfg.JWT.RefreshSecret)
 
@@ -108,7 +108,17 @@ func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) *
 		Favorite: handler.NewFavoriteHandler(favoriteUC),
 	}
 
-	return router.New(handlers, jwtManager, cfg.InternalToken.Secret)
+	r, err := router.New(handlers, jwtManager, cfg.InternalToken.Secret)
+	if err != nil {
+		return nil, fmt.Errorf("building router: %w", err)
+	}
+	return r, nil
+}
+
+func closeDB(db *sql.DB) {
+	if err := db.Close(); err != nil {
+		slog.Error("failed to close db", "error", err)
+	}
 }
 
 func run() error {
@@ -137,18 +147,17 @@ func run() error {
 	defer pool.Close()
 
 	db := stdlib.OpenDBFromPool(pool)
-	defer func() {
-		if err := db.Close(); err != nil {
-			slog.Error("failed to close db", "error", err)
-		}
-	}()
+	defer closeDB(db)
 
 	cacheClient, err := cache.NewCacheClient(ctx, cfg.Redis.URL)
 	if err != nil {
 		return fmt.Errorf("creating redis client: %w", err)
 	}
 
-	r := newRouter(cfg, db, cacheClient)
+	r, err := newRouter(cfg, db, cacheClient)
+	if err != nil {
+		return fmt.Errorf("creating router: %w", err)
+	}
 
 	srv := newServer(":"+cfg.Server.Port, r)
 	var lc net.ListenConfig
