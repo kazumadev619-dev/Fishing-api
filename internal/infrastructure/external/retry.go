@@ -21,6 +21,11 @@ const (
 	attemptTimeout = 10 * time.Second
 	baseBackoff    = 100 * time.Millisecond
 	maxErrorBody   = 512 // ログに残す上流のエラー本文の長さ（バイト）
+
+	// 上流の応答本文の上限（展開後のバイト数）。3つの上流で共通。
+	// 一番大きいのは潮汐の month。testdata/tide736_week.json（7日分で 51,114 バイト）から約 212 KB と見積もり、約10倍にした。
+	// 見積もりは、日ごとのデータ 約 6,700 バイト × 31 日 + 共通部分 4,211 バイト。
+	maxResponseBody = 2 << 20
 )
 
 // 429 は入れない。絞られている上流を叩き直すと呼び出しが増えるだけ（Next #317）。
@@ -37,12 +42,13 @@ type fetcher struct {
 	client         *http.Client
 	attemptTimeout time.Duration
 	backoff        time.Duration
+	maxBody        int64
 }
 
 func newFetcher(c *http.Client) *fetcher {
 	traced := *c
 	traced.Transport = tracedTransport(c.Transport)
-	return &fetcher{client: &traced, attemptTimeout: attemptTimeout, backoff: baseBackoff}
+	return &fetcher{client: &traced, attemptTimeout: attemptTimeout, backoff: baseBackoff, maxBody: maxResponseBody}
 }
 
 // getJSON は rawURL を GET し、本文を out に読む。
@@ -91,12 +97,20 @@ func (f *fetcher) attempt(ctx context.Context, rawURL string) ([]byte, error) {
 	}
 	resp, err := f.client.Do(req)
 	if err == nil {
-		defer resp.Body.Close() //nolint:errcheck // 読み終えた本文の close 失敗は結果に影響しない
+		defer resp.Body.Close() //nolint:errcheck // 応答本文の close 失敗は結果に影響しない
 		var body []byte
-		body, err = io.ReadAll(resp.Body)
+		body, err = io.ReadAll(io.LimitReader(resp.Body, f.maxBody+1)) // 上限ちょうどと超過を見分けるため 1 バイト多く読む
 		if err == nil {
 			// 上流が URL を本文に書き戻しても、ログにキーが出ないようにする。
-			return body, classifyStatus(resp.StatusCode, body, req.URL)
+			if serr := classifyStatus(resp.StatusCode, body, req.URL); serr != nil {
+				return nil, serr
+			}
+			if int64(len(body)) > f.maxBody {
+				tooLarge := domain.NewInvalidUpstreamResponse("upstream response body exceeds %d bytes", f.maxBody)
+				tooLarge.Retryable = false // もう一度呼んでも同じ大きさが返る
+				return nil, fmt.Errorf("reading upstream response: %w", tooLarge)
+			}
+			return body, nil
 		}
 	}
 	switch {

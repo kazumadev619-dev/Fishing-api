@@ -63,10 +63,14 @@ func accessLog(p gin.LogFormatterParams) string {
 	)
 }
 
-func New(handlers *Handlers, jwtManager *jwtutil.Manager, internalTokenSecret string) *gin.Engine {
+func New(handlers *Handlers, jwtManager *jwtutil.Manager, internalTokenSecret string) (*gin.Engine, error) {
 	r := gin.New()
+	// アクセスログの送信元を、常に接続元の IP にする。
+	if err := r.SetTrustedProxies(nil); err != nil {
+		return nil, fmt.Errorf("setting trusted proxies: %w", err)
+	}
 	r.Use(middleware.Tracing()...)
-	// クエリには verify-email の token などが入るので、ログにはパスまでしか出さない。
+	// クエリには地点の検索語などが入るので、ログにはパスまでしか出さない。
 	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipQueryString: true, Formatter: accessLog}))
 	// gin.Recovery は要求行をクエリごとダンプするので、出力先を nil にして自分で出す。
 	r.Use(gin.CustomRecoveryWithWriter(nil, logPanic))
@@ -78,23 +82,7 @@ func New(handlers *Handlers, jwtManager *jwtutil.Manager, internalTokenSecret st
 	relay := r.Group("", middleware.InternalToken(internalTokenSecret))
 	handler.RegisterOpenAPI(relay, handlers.Weather, handlers.Tide, handlers.Score, handlers.Port, handlers.Location)
 
-	api := r.Group("/api")
-	{
-		authGroup := api.Group("/auth")
-		{
-			authGroup.POST("/register", handlers.Auth.Register)
-			authGroup.POST("/login", handlers.Auth.Login)
-			authGroup.POST("/refresh", handlers.Auth.RefreshToken)
-			authGroup.GET("/verify-email", handlers.Auth.VerifyEmail)
-		}
-
-		protected := api.Group("").Use(middleware.JWTAuth(jwtManager))
-		{
-			protected.GET("/favorites", handlers.Favorite.GetList)
-			protected.POST("/favorites", handlers.Favorite.Add)
-			protected.DELETE("/favorites/:id", handlers.Favorite.Delete)
-		}
-	}
-
-	return r
+	// ADR 0006 のとおり、次のルートはまだ使わないので登録しない。
+	// /api/favorites は段6（#30）で Next と同じ入出力に作り直すまで、/api/auth/* は段9（#33）で作り直すまで。
+	return r, nil
 }
