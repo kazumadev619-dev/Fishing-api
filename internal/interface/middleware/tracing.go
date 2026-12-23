@@ -8,7 +8,7 @@ import (
 const rawQueryKey = "tracing.rawQuery"
 
 // Tracing は otelgin でサーバーのスパンを作る。
-// otelgin は url.query を記録する（verify-email の token も載る）ので、クエリを外して渡し、直後に戻す。
+// otelgin は url.query を記録する（地点の検索語も載る）ので、クエリを外して渡し、直後に戻す。
 func Tracing() []gin.HandlerFunc {
 	hide := func(c *gin.Context) {
 		c.Set(rawQueryKey, c.Request.URL.RawQuery)
