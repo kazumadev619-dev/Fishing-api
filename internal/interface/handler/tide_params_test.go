@@ -296,3 +296,32 @@ func TestTideParams_RangeUnchanged(t *testing.T) {
 		})
 	}
 }
+
+type okWeather struct{}
+
+func (okWeather) GetCurrent(context.Context, float64, float64, string) (*entity.WeatherData, bool, error) {
+	return &entity.WeatherData{}, false, nil
+}
+
+// 日付・基準時刻・キャッシュの枠は、ハンドラが1回だけ読んだ時刻から決める。usecase まで通して確かめる。
+func TestScoreParams_ScoreTimeUsesRequestClock(t *testing.T) {
+	tests := []struct{ name, query, want string }{
+		{"省略（今日）は、日付を補ったときの時刻", params(), "2026-10-11T14:59:59.999Z"},
+		{"今日より後は JST 9:00", params("date", "2026-10-18"), "2026-10-18T00:00:00.000Z"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sh := NewScoreHandler(score.NewScoreUsecase(okWeather{}, &paramsSpy{}, noCache{}, time.Minute))
+			sh.now = clockAt(t, "2026-10-11T23:59:59.999+09:00")
+			gin.SetMode(gin.TestMode)
+			r := gin.New()
+			RegisterOpenAPI(r, nil, nil, sh, nil, nil)
+			w := httptest.NewRecorder()
+
+			r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, paramRoutes[1].base+tt.query, nil))
+
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), `"calculatedAt":"`+tt.want+`"`)
+		})
+	}
+}

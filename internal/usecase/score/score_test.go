@@ -102,12 +102,10 @@ func (c *memCache) Set(_ context.Context, k string, v []byte, _ time.Duration) e
 }
 
 func newUC(w *fakeWeather, td *fakeTide, c Cache, timeout time.Duration) *ScoreUsecase {
-	u := NewScoreUsecase(w, td, c, timeout)
-	u.now = func() time.Time { return at(6, 30) }
-	return u
+	return NewScoreUsecase(w, td, c, timeout)
 }
 
-var today = Query{Lat: 35.6762, Lon: 139.6503, PrefectureCode: "13", PortCode: "2", Date: "2026-11-27"}
+var today = Query{Lat: 35.6762, Lon: 139.6503, PrefectureCode: "13", PortCode: "2", Date: "2026-11-27", Now: at(6, 30)}
 
 func TestGetScore_ConcurrentRequestsCallUpstreamOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {

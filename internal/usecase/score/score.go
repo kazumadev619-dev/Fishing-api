@@ -47,6 +47,7 @@ type Query struct {
 	PortCode       string
 	Date           string // YYYY-MM-DD（JST）
 	SkipCache      bool
+	Now            time.Time // 要求を受けた時刻。Date を補い、範囲を確かめたのと同じ値
 }
 
 // Result はスコアと、キャッシュの状態。
@@ -65,13 +66,12 @@ type ScoreUsecase struct {
 	tide    TideSource
 	cache   Cache
 	timeout time.Duration
-	now     func() time.Time
 	group   singleflight.Group
 }
 
 // NewScoreUsecase は ScoreUsecase を生成する。timeout は1回の要求に掛ける期限で、超えたら UpstreamTimeout にする。
 func NewScoreUsecase(w WeatherSource, t TideSource, cache Cache, timeout time.Duration) *ScoreUsecase {
-	return &ScoreUsecase{weather: w, tide: t, cache: cache, timeout: timeout, now: time.Now}
+	return &ScoreUsecase{weather: w, tide: t, cache: cache, timeout: timeout}
 }
 
 type cachedScore struct {
@@ -84,7 +84,7 @@ func (u *ScoreUsecase) GetScore(ctx context.Context, q Query) (*Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, u.timeout)
 	defer cancel()
 
-	scoreTime, slot, err := resolveScoreTime(q.Date, u.now())
+	scoreTime, slot, err := resolveScoreTime(q.Date, q.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +178,7 @@ func asTimeout(err error) error {
 }
 
 // resolveScoreTime はスコアの基準時刻と、キャッシュキーに足す時間枠を決める（Next の resolveScoreTime）。
-// 今日（JST）なら現在時刻で、30 分の枠を足す。今日以外は、その日の JST 9:00（new Date('YYYY-MM-DD') は UTC 0 時）で、枠は無い。
+// 今日（JST）なら現在時刻で、30 分の枠を足す。今日より後は、その日の JST 9:00（new Date('YYYY-MM-DD') は UTC 0 時）で、枠は無い。
 func resolveScoreTime(date string, now time.Time) (time.Time, string, error) {
 	jn := now.In(jst)
 	if date == jn.Format("2006-01-02") {

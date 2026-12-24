@@ -62,7 +62,7 @@ func (h *ScoreHandler) GetScores(ctx context.Context, req openapi.GetScoresReque
 	skipCache := p.SkipCache != nil && *p.SkipCache == "true"
 
 	res, err := h.usecase.GetScore(reqCtx, score.Query{
-		Lat: p.Lat, Lon: p.Lon, PrefectureCode: p.PrefectureCode, PortCode: p.PortCode, Date: date, SkipCache: skipCache,
+		Lat: p.Lat, Lon: p.Lon, PrefectureCode: p.PrefectureCode, PortCode: p.PortCode, Date: date, SkipCache: skipCache, Now: now,
 	})
 	if err != nil {
 		return h.handleError(reqCtx, path, err), nil

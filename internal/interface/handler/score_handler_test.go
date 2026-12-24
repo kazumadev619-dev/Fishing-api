@@ -61,7 +61,7 @@ const scoresURL = "/api/scores?lat=35.6762&lon=139.6503&prefectureCode=13&portCo
 
 func TestScoreHandler_Get_ResponseShape(t *testing.T) {
 	m := &MockScoreUsecase{}
-	m.On("GetScore", mock.Anything, score.Query{Lat: 35.6762, Lon: 139.6503, PrefectureCode: "13", PortCode: "2", Date: "2026-11-27"}).
+	m.On("GetScore", mock.Anything, score.Query{Lat: 35.6762, Lon: 139.6503, PrefectureCode: "13", PortCode: "2", Date: "2026-11-27", Now: testNow()}).
 		Return(sampleScore(), nil)
 
 	w := serveScores(m, scoresURL)

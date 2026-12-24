@@ -545,7 +545,7 @@ type GetTideParams struct {
 	PrefectureCode string `form:"prefectureCode" json:"prefectureCode"`
 	PortCode       string `form:"portCode" json:"portCode"`
 
-	// Date 省略すると JST の今日
+	// Date JST の今日から7日後まで。省略すると JST の今日
 	Date  *string             `form:"date,omitempty" json:"date,omitempty"`
 	Range *GetTideParamsRange `form:"range,omitempty" json:"range,omitempty"`
 }
@@ -574,7 +574,7 @@ type GetScoresParams struct {
 	PrefectureCode string  `form:"prefectureCode" json:"prefectureCode"`
 	PortCode       string  `form:"portCode" json:"portCode"`
 
-	// Date 省略すると JST の今日
+	// Date JST の今日から7日後まで。省略すると JST の今日
 	Date *string `form:"date,omitempty" json:"date,omitempty"`
 
 	// SkipCache true のときだけ、スコアのキャッシュを読まず、書かない。天気と潮汐のキャッシュは使う（Next と同じ）

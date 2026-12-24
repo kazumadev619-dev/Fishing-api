@@ -49,19 +49,19 @@ paths:
     get:
       operationId: getTide
       summary: 港の潮汐
-      description: クエリの誤りは、prefectureCode と portCode の有無、それぞれの形、date、range の順に確かめる。
+      description: クエリの誤りは、prefectureCode と portCode の有無、それぞれの形、date の形と範囲、range の順に確かめる。date で絞るのは基準の日付だけで、week と month に含まれる日は絞らない。
       parameters:
         - name: prefectureCode
           in: query
           required: true
-          schema: { type: string, pattern: "^[0-9]{1,2}$" }
+          schema: { type: string, pattern: "^(0|[1-9][0-9]?)$" }
         - name: portCode
           in: query
           required: true
-          schema: { type: string, pattern: "^[a-zA-Z0-9]+$" }
+          schema: { type: string, pattern: "^(0|[1-9][0-9]{0,3})$" }
         - name: date
           in: query
-          description: 省略すると JST の今日
+          description: JST の今日から7日後まで。省略すると JST の今日
           schema: { type: string, format: date, x-go-type: string }
         - name: range
           in: query
@@ -88,10 +88,10 @@ paths:
       operationId: getScores
       summary: 釣りやすさスコア
       description: |
-        クエリの誤りは、lat と lon、prefectureCode と portCode の有無、それぞれの形、date の順に確かめる。
+        クエリの誤りは、lat と lon、prefectureCode と portCode の有無、それぞれの形、date の形と範囲の順に確かめる。
         天気と潮汐は並べて取る。どちらかが失敗したら、もう片方の完了を待ってから失敗にする
         （両方失敗なら天気の失敗を理由にする）。スコアは、両方取れたときだけ出す。
-        date が今日（JST）なら現在時刻で、今日以外なら JST 9:00 で計算する。
+        date が今日（JST）なら現在時刻で、今日より後なら JST 9:00 で計算する。
         Server-Timing（scores;dur=ミリ秒）は、内部トークンの 401 を除く応答に付く。
       parameters:
         - name: lat
@@ -105,14 +105,14 @@ paths:
         - name: prefectureCode
           in: query
           required: true
-          schema: { type: string, pattern: "^[0-9]{1,2}$" }
+          schema: { type: string, pattern: "^(0|[1-9][0-9]?)$" }
         - name: portCode
           in: query
           required: true
-          schema: { type: string, pattern: "^[a-zA-Z0-9]+$" }
+          schema: { type: string, pattern: "^(0|[1-9][0-9]{0,3})$" }
         - name: date
           in: query
-          description: 省略すると JST の今日
+          description: JST の今日から7日後まで。省略すると JST の今日
           schema: { type: string, format: date, x-go-type: string }
         - name: skipCache
           in: query
