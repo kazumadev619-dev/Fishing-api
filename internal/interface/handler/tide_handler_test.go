@@ -26,10 +26,19 @@ func (m *MockTideUsecase) GetTideData(ctx context.Context, prefCode, portCode, d
 	return args.Get(0).(*entity.TideData), args.Bool(1), args.Error(2)
 }
 
+// testNow は、日付を固定したテストで使う時刻（JST の 2026-11-27）。
+func testNow() time.Time { return time.Date(2026, 11, 27, 6, 30, 0, 0, jst) }
+
 func serveTide(m *MockTideUsecase, url string) *httptest.ResponseRecorder {
+	return serveTideAt(m, testNow, url)
+}
+
+func serveTideAt(m *MockTideUsecase, now func() time.Time, url string) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
+	th := NewTideHandler(m)
+	th.now = now
 	r := gin.New()
-	RegisterOpenAPI(r, nil, NewTideHandler(m), nil, nil, nil)
+	RegisterOpenAPI(r, nil, th, nil, nil, nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, url, nil))
 	return w
@@ -82,9 +91,8 @@ func TestTideHandler_Get_ResponseShape(t *testing.T) {
 
 // 既定値：range は week、date は JST の今日。キャッシュに無ければ max-age=300。
 func TestTideHandler_Get_Defaults(t *testing.T) {
-	today := time.Now().In(time.FixedZone("JST", 9*60*60)).Format("2006-01-02")
 	m := &MockTideUsecase{}
-	m.On("GetTideData", mock.Anything, "13", "2", today, "week").Return(&entity.TideData{}, false, nil)
+	m.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "week").Return(&entity.TideData{}, false, nil)
 
 	w := serveTide(m, "/api/conditions/tide?prefectureCode=13&portCode=2")
 

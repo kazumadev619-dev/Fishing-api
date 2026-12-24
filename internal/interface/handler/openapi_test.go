@@ -338,12 +338,14 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 				tt.setupTide(mt)
 			}
 
+			th, sh := NewTideHandler(mt), NewScoreHandler(ms)
+			th.now, sh.now = testNow, testNow
 			r := gin.New()
 			var routes gin.IRouter = r
 			if tt.noToken {
 				routes = r.Group("", middleware.InternalToken("test-internal-token-secret-32byte"))
 			}
-			RegisterOpenAPI(routes, NewWeatherHandler(mw), NewTideHandler(mt), NewScoreHandler(ms), NewPortHandler(&tt.ports), NewLocationHandler(&stubSearcher{}))
+			RegisterOpenAPI(routes, NewWeatherHandler(mw), th, sh, NewPortHandler(&tt.ports), NewLocationHandler(&stubSearcher{}))
 
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, tt.url, nil)
 			w := httptest.NewRecorder()

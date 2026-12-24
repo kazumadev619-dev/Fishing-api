@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/kazumadev619-dev/fishing-api/internal/interface/openapi"
@@ -50,13 +51,14 @@ func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler, sc *Score
 					c.Query("portCode"),
 					c.Query("date"),
 					c.Query("range"),
+					t.now(),
 				)
 				if errMsg == "" {
 					errMsg = err.Error()
 				}
 				writeOpenAPIResponse(ctx, tideBadRequest(errMsg).VisitGetTideResponse(c.Writer))
 			case "/api/scores":
-				scoresFallback(c, err)
+				scoresFallback(c, err, sc.now())
 			case "/api/locations/search":
 				// 生成ラッパーが弾くのは、q が無いときだけ。
 				_, msg := searchQuery(c.Query("q"), c.Query("limit"))
@@ -120,12 +122,12 @@ func tideStatusFromClassified(status int, resp openapi.ErrorResponse) openapi.Ge
 }
 
 // scoresFallback は /api/scores で、生成ラッパーが必須クエリの欠落や型変換の失敗でハンドラを呼ばなかったときの応答。
-func scoresFallback(c *gin.Context, err error) {
+func scoresFallback(c *gin.Context, err error, now time.Time) {
 	ctx := c.Request.Context()
 	msg := err.Error()
 	if _, _, parseErr := validator.ParseAndValidateCoordinates(c.Query("lat"), c.Query("lon")); parseErr != nil {
 		msg = parseErr.Error()
-	} else if q := scoresQueryError(c.Query("prefectureCode"), c.Query("portCode"), scoresDate(c.Query("date"))); q != "" {
+	} else if q := scoresQueryError(c.Query("prefectureCode"), c.Query("portCode"), dateOrToday(c.Query("date"), now), now); q != "" {
 		msg = q
 	}
 	writeOpenAPIResponse(ctx, scoresBadRequest(msg).VisitGetScoresResponse(c.Writer))
