@@ -39,7 +39,7 @@
 - 生成対象は `models`、`gin-server`、`strict-server` とする。strict server を使うことで、各ステータスコード（200・400・500・502・503・504）やヘッダー（`Cache-Control`）を型で縛れる。
 - **ErrorHandler フォールバックを置く理由**: 生成された `ServerInterfaceWrapper` はハンドラ呼び出し前にクエリパラメータを型へバインドする。必須クエリ欠落や数値パース失敗時は既定の `ErrorHandler` が `{"msg": "..."}` を返してしまい、400 のエラー文言（`lat and lon are required`、`invalid lat: ...`、`Missing required parameter: prefectureCode` 等）が段 2 の契約（Next 互換）と食い違う。
 - そのため `GinServerOptions.ErrorHandler` にルート（`c.FullPath()`）ごとのフォールバック関数を渡し、段 2 と同じ順序・検証ロジック・文言で応答する。
-- 天気と地図の API キーの有無は、要求のたびには確かめない。無ければサーバーが起動しない（2026-12-13 オーナー決定、[#91](https://github.com/kazumadev619-dev/Fishing-api/issues/91)）。
+- 天気と地図の API キーの有無は、要求のたびには確かめない。無ければサーバーが起動しない（オーナー決定、[#91](https://github.com/kazumadev619-dev/Fishing-api/issues/91)）。
 - 生成コードと仕様の食い違いは CI（`make openapi-gen && git diff --exit-code`）で検知し、実応答と仕様の整合は `kin-openapi`（`openapi3filter.ValidateResponse`）を使ったテストで検証する。
 
 ### 空の `type` と `units`（`/api/weather`）

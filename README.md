@@ -57,7 +57,8 @@
 # 前提: Go 1.26+, Docker, sqlc, golangci-lint, gofumpt, lefthook
 
 # 環境変数設定（DATABASE_URL には Neon か自分で用意した PostgreSQL を設定する）
-# DATABASE_URL、JWT の鍵2つ、INTERNAL_TOKEN_SECRET、OPENWEATHER_API_KEY、GOOGLE_MAPS_API_KEY のどれかが空だと起動しない
+# DATABASE_URL、JWT の鍵2つ、INTERNAL_TOKEN_SECRET、OPENWEATHER_API_KEY、GOOGLE_MAPS_API_KEY のどれかが空か空白だけだと起動しない
+# & などの記号を含む値は、シェルで読み込めるように '...' で囲む
 cp .env.example .env
 
 # Redis 起動（docker-compose が起動するのは Redis だけ）
@@ -66,7 +67,8 @@ make redis-up
 # sqlc コード生成
 make sqlc-gen
 
-# サーバー起動
+# .env を読み込んで、サーバー起動
+set -a; . ./.env; set +a
 make run
 
 # 動作確認
