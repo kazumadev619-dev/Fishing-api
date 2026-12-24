@@ -30,11 +30,11 @@ func (s *stubSearcher) Search(_ context.Context, query string, limit int) ([]*en
 	return s.results, s.fromCache, s.err
 }
 
-func serveSearch(t *testing.T, uc *stubSearcher, configured bool, rawQuery string) *httptest.ResponseRecorder {
+func serveSearch(t *testing.T, uc *stubSearcher, rawQuery string) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	RegisterOpenAPI(r, nil, nil, nil, nil, NewLocationHandler(uc, configured))
+	RegisterOpenAPI(r, nil, nil, nil, nil, NewLocationHandler(uc))
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/locations/search"+rawQuery, nil))
 	assert.True(t, strings.HasPrefix(w.Header().Get("Server-Timing"), "locations-search;dur="))
@@ -51,7 +51,7 @@ func TestLocationHandler_Success(t *testing.T) {
 			PlaceID: "p1", FormattedAddress: "静岡県", Latitude: 34.5, Longitude: 138.5, LocationType: "APPROXIMATE",
 			AddressComponents: entity.AddressComponents{Country: "JP", Prefecture: "静岡県"},
 		}}}
-		w := serveSearch(t, uc, true, "?q="+url.QueryEscape(" 静岡,清水 "))
+		w := serveSearch(t, uc, "?q="+url.QueryEscape(" 静岡,清水 "))
 
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		assert.Equal(t, tt.cacheControl, w.Header().Get("Cache-Control"))
@@ -79,7 +79,7 @@ func TestLocationHandler_Limit(t *testing.T) {
 		"&limit=99999999999999999999": 50, "&limit=007": 7, "&limit=3&limit=4": 3,
 	} {
 		uc := &stubSearcher{}
-		w := serveSearch(t, uc, true, "?q=ab"+raw)
+		w := serveSearch(t, uc, "?q=ab"+raw)
 		assert.Equal(t, http.StatusOK, w.Code, raw)
 		assert.Equal(t, want, uc.limit, raw)
 		assert.Contains(t, w.Body.String(), `"data":[]`, raw)
@@ -91,7 +91,7 @@ func TestLocationHandler_QueryLength(t *testing.T) {
 	for name, q := range map[string]string{
 		"サロゲートペア1文字": "𠮷", "日本語200文字": strings.Repeat("海", 200), "サロゲートペア100文字": strings.Repeat("𠮷", 100),
 	} {
-		w := serveSearch(t, &stubSearcher{}, true, "?q="+url.QueryEscape(q))
+		w := serveSearch(t, &stubSearcher{}, "?q="+url.QueryEscape(q))
 		assert.Equal(t, http.StatusOK, w.Code, name)
 	}
 }
@@ -114,7 +114,7 @@ func TestLocationHandler_BadRequest(t *testing.T) {
 		"?q=ab&limit=%2B1": badLimit,
 		"?q=ab&limit=0":    "Limit must be at least 1",
 	} {
-		w := serveSearch(t, &stubSearcher{}, true, raw)
+		w := serveSearch(t, &stubSearcher{}, raw)
 		assert.Equal(t, http.StatusBadRequest, w.Code, raw)
 		body, err := json.Marshal(map[string]any{"error": want, "status": 400})
 		require.NoError(t, err)
@@ -123,13 +123,6 @@ func TestLocationHandler_BadRequest(t *testing.T) {
 }
 
 func TestLocationHandler_Failures(t *testing.T) {
-	notConfigured := `{"error":"Location search is not configured","code":"API_NOT_CONFIGURED","status":503}`
-	for _, raw := range []string{"", "?q=ab", "?q=a&limit=x"} {
-		w := serveSearch(t, &stubSearcher{}, false, raw)
-		assert.Equal(t, http.StatusServiceUnavailable, w.Code, raw)
-		assert.JSONEq(t, notConfigured, w.Body.String(), raw)
-	}
-
 	for _, tt := range []struct {
 		err    error
 		status int
@@ -145,7 +138,7 @@ func TestLocationHandler_Failures(t *testing.T) {
 			`{"error":"通信がタイムアウトしました。インターネット接続を確認して、もう一度お試しください。","code":"TIMEOUT","retryable":true}`,
 		},
 	} {
-		w := serveSearch(t, &stubSearcher{err: tt.err}, true, "?q=ab")
+		w := serveSearch(t, &stubSearcher{err: tt.err}, "?q=ab")
 		assert.Equal(t, tt.status, w.Code)
 		assert.JSONEq(t, tt.body, w.Body.String())
 		assert.Empty(t, w.Header().Get("Cache-Control"))

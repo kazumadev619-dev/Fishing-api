@@ -30,10 +30,10 @@ func (m *MockScoreUsecase) GetScore(ctx context.Context, q score.Query) (*score.
 	return args.Get(0).(*score.Result), args.Error(1)
 }
 
-func serveScores(uc ScoreFetcher, apiConfigured bool, url string) *httptest.ResponseRecorder {
+func serveScores(uc ScoreFetcher, url string) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	RegisterOpenAPI(r, nil, nil, NewScoreHandler(uc, apiConfigured), nil, nil)
+	RegisterOpenAPI(r, nil, nil, NewScoreHandler(uc), nil, nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, url, nil))
 	return w
@@ -62,7 +62,7 @@ func TestScoreHandler_Get_ResponseShape(t *testing.T) {
 	m.On("GetScore", mock.Anything, score.Query{Lat: 35.6762, Lon: 139.6503, PrefectureCode: "13", PortCode: "2", Date: "2026-11-27"}).
 		Return(sampleScore(), nil)
 
-	w := serveScores(m, true, scoresURL)
+	w := serveScores(m, scoresURL)
 
 	m.AssertExpectations(t)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
@@ -101,7 +101,7 @@ func TestScoreHandler_Get_Headers(t *testing.T) {
 				return q.SkipCache == (tt.query == "&skipCache=true")
 			})).Return(res, nil)
 
-			w := serveScores(m, true, scoresURL+tt.query)
+			w := serveScores(m, scoresURL+tt.query)
 
 			m.AssertExpectations(t)
 			require.Equal(t, http.StatusOK, w.Code)
@@ -117,7 +117,7 @@ func TestScoreHandler_Get_OmitsTideNameWhenAbsent(t *testing.T) {
 	m := &MockScoreUsecase{}
 	m.On("GetScore", mock.Anything, mock.Anything).Return(res, nil)
 
-	w := serveScores(m, true, scoresURL)
+	w := serveScores(m, scoresURL)
 
 	m.AssertExpectations(t)
 	var body struct {
@@ -133,12 +133,12 @@ func TestScoreHandler_Get_DefaultsDateToTodayJST(t *testing.T) {
 	today := time.Now().In(jst).Format("2006-01-02")
 	m.On("GetScore", mock.Anything, mock.MatchedBy(func(q score.Query) bool { return q.Date == today })).Return(sampleScore(), nil)
 
-	assert.Equal(t, http.StatusOK, serveScores(m, true, "/api/scores?lat=35&lon=139&prefectureCode=13&portCode=2").Code)
-	assert.Equal(t, http.StatusOK, serveScores(m, true, "/api/scores?lat=35&lon=139&prefectureCode=13&portCode=2&date=").Code)
+	assert.Equal(t, http.StatusOK, serveScores(m, "/api/scores?lat=35&lon=139&prefectureCode=13&portCode=2").Code)
+	assert.Equal(t, http.StatusOK, serveScores(m, "/api/scores?lat=35&lon=139&prefectureCode=13&portCode=2&date=").Code)
 	m.AssertExpectations(t)
 }
 
-// 評価の順は Next と同じ: キーの設定 → 座標 → 港の有無 → それぞれの形 → 日付。
+// 評価の順は Next と同じ: 座標 → 港の有無 → それぞれの形 → 日付。
 func TestScoreHandler_Get_BadRequest(t *testing.T) {
 	tests := []struct {
 		name string
@@ -159,7 +159,7 @@ func TestScoreHandler_Get_BadRequest(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &MockScoreUsecase{}
 
-			w := serveScores(m, true, tt.url)
+			w := serveScores(m, tt.url)
 
 			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 			var body map[string]any
@@ -170,23 +170,6 @@ func TestScoreHandler_Get_BadRequest(t *testing.T) {
 			m.AssertExpectations(t)
 		})
 	}
-}
-
-func TestScoreHandler_Get_NotConfigured(t *testing.T) {
-	m := &MockScoreUsecase{}
-
-	// キーが無ければ、クエリが不正でも先に 503 にする。
-	for _, url := range []string{scoresURL, "/api/scores?lat=999"} {
-		w := serveScores(m, false, url)
-
-		require.Equal(t, http.StatusServiceUnavailable, w.Code)
-		var body map[string]any
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-		assert.Equal(t, "API_NOT_CONFIGURED", body["code"])
-		assert.Equal(t, "Weather API is not configured", body["error"])
-	}
-	m.AssertNotCalled(t, "GetScore", mock.Anything, mock.Anything)
-	m.AssertExpectations(t)
 }
 
 func TestScoreHandler_Get_Errors(t *testing.T) {
@@ -206,7 +189,7 @@ func TestScoreHandler_Get_Errors(t *testing.T) {
 			m := &MockScoreUsecase{}
 			m.On("GetScore", mock.Anything, mock.Anything).Return(nil, tt.err)
 
-			w := serveScores(m, true, scoresURL)
+			w := serveScores(m, scoresURL)
 
 			m.AssertExpectations(t)
 			require.Equal(t, tt.wantCode, w.Code, w.Body.String())
@@ -246,7 +229,7 @@ func TestScoreHandler_Get_DeadlineExceededReturns504(t *testing.T) {
 	hw := &hangingWeather{}
 	uc := score.NewScoreUsecase(hw, hangingTide{}, noCache{}, 50*time.Millisecond)
 
-	w := serveScores(uc, true, "/api/scores?lat=35&lon=139&prefectureCode=13&portCode=2&date=2026-11-27")
+	w := serveScores(uc, "/api/scores?lat=35&lon=139&prefectureCode=13&portCode=2&date=2026-11-27")
 
 	require.Equal(t, http.StatusGatewayTimeout, w.Code, w.Body.String())
 	var body map[string]any

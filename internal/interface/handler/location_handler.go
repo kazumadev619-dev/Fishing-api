@@ -19,12 +19,11 @@ type LocationSearcher interface {
 }
 
 type LocationHandler struct {
-	usecase       LocationSearcher
-	apiConfigured bool // Google Maps のキーが設定されているか
+	usecase LocationSearcher
 }
 
-func NewLocationHandler(uc LocationSearcher, apiConfigured bool) *LocationHandler {
-	return &LocationHandler{usecase: uc, apiConfigured: apiConfigured}
+func NewLocationHandler(uc LocationSearcher) *LocationHandler {
+	return &LocationHandler{usecase: uc}
 }
 
 const (
@@ -37,13 +36,6 @@ var limitRegex = regexp.MustCompile(`^[0-9]+$`)
 func searchBadRequest(msg string) openapi.SearchLocations400JSONResponse {
 	status := http.StatusBadRequest
 	return openapi.SearchLocations400JSONResponse{ErrorJSONResponse: openapi.ErrorJSONResponse{Error: msg, Status: &status}}
-}
-
-func searchNotConfigured(ctx context.Context) openapi.SearchLocations503JSONResponse {
-	slog.ErrorContext(ctx, "GOOGLE_MAPS_API_KEY is not configured")
-	code := openapi.APINOTCONFIGURED
-	status := http.StatusServiceUnavailable
-	return openapi.SearchLocations503JSONResponse{Error: "Location search is not configured", Code: &code, Status: &status}
 }
 
 // searchQuery は q と limit を Next と同じ順と文言で確かめる。正しければ errMsg は空。
@@ -74,11 +66,6 @@ func searchQuery(q, limitParam string) (limit int, errMsg string) {
 
 func (h *LocationHandler) SearchLocations(ctx context.Context, req openapi.SearchLocationsRequestObject) (openapi.SearchLocationsResponseObject, error) {
 	reqCtx, path := requestContext(ctx)
-
-	// Next と同じく、クエリの検証より前に確かめる。
-	if !h.apiConfigured {
-		return searchNotConfigured(reqCtx), nil
-	}
 
 	var limitParam string
 	if req.Params.Limit != nil {

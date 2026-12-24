@@ -24,6 +24,8 @@ func setRunEnv(t *testing.T, databaseURL, port string) {
 	t.Setenv("JWT_ACCESS_SECRET", "test-access")
 	t.Setenv("JWT_REFRESH_SECRET", "test-refresh")
 	t.Setenv("INTERNAL_TOKEN_SECRET", "test-internal-token-secret-32bytes")
+	t.Setenv("OPENWEATHER_API_KEY", "test-openweather")
+	t.Setenv("GOOGLE_MAPS_API_KEY", "test-google-maps")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 }
 

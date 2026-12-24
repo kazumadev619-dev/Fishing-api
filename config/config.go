@@ -96,6 +96,8 @@ func (c *Config) validate() error {
 		{"JWT_ACCESS_SECRET", c.JWT.AccessSecret},
 		{"JWT_REFRESH_SECRET", c.JWT.RefreshSecret},
 		{"INTERNAL_TOKEN_SECRET", c.InternalToken.Secret},
+		{"OPENWEATHER_API_KEY", c.External.OpenWeatherAPIKey},
+		{"GOOGLE_MAPS_API_KEY", c.External.GoogleMapsAPIKey},
 	}
 	for _, r := range required {
 		if r.val == "" {

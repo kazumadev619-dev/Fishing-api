@@ -25,11 +25,11 @@ func buildRouter(t *testing.T) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	handlers := &Handlers{
 		Auth:     handler.NewAuthHandler(nil),
-		Weather:  handler.NewWeatherHandler(nil, false),
+		Weather:  handler.NewWeatherHandler(nil),
 		Tide:     handler.NewTideHandler(nil),
-		Score:    handler.NewScoreHandler(nil, false),
+		Score:    handler.NewScoreHandler(nil),
 		Port:     handler.NewPortHandler(nil),
-		Location: handler.NewLocationHandler(nil, false),
+		Location: handler.NewLocationHandler(nil),
 		Favorite: handler.NewFavoriteHandler(nil),
 	}
 	jwtManager := jwtutil.NewManager("access-secret", "refresh-secret")
@@ -70,8 +70,7 @@ func TestNew_HealthEndpoint(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 }
 
-// 中継ルートは、クエリの 400 や API キー未設定の 503 より先に 401 を返す。
-// buildRouter の weather は API キー未設定なので、トークンが正しければ 503 になる。
+// 中継ルートは、クエリの 400 より先に 401 を返す。
 func TestNew_RelayRoutesRequireInternalToken(t *testing.T) {
 	valid, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
 		Issuer:    "fishing-app",
@@ -88,13 +87,13 @@ func TestNew_RelayRoutesRequireInternalToken(t *testing.T) {
 		token string
 		want  int
 	}{
-		{name: "weather: API キー未設定の 503 より先に 401", url: "/api/weather?lat=35.68&lon=139.69", want: http.StatusUnauthorized},
+		{name: "weather: トークンが無ければ 401", url: "/api/weather?lat=35.68&lon=139.69", want: http.StatusUnauthorized},
 		{name: "weather: クエリ欠落より先に 401", url: "/api/weather", want: http.StatusUnauthorized},
 		{name: "tide: クエリ欠落の 400 より先に 401", url: "/api/conditions/tide", want: http.StatusUnauthorized},
 		{name: "tide: 形の誤りの 400 より先に 401", url: "/api/conditions/tide?prefectureCode=x&portCode=2", want: http.StatusUnauthorized},
-		{name: "search: 未設定の 503 より先に 401", url: "/api/locations/search?q=ab", want: http.StatusUnauthorized},
+		{name: "search: トークンが無ければ 401", url: "/api/locations/search?q=ab", want: http.StatusUnauthorized},
 		{name: "ports: トークンが無ければ 401", url: "/api/ports", want: http.StatusUnauthorized},
-		{name: "weather: 正しいトークンならハンドラに届く", url: "/api/weather", token: valid, want: http.StatusServiceUnavailable},
+		{name: "weather: 正しいトークンならハンドラに届く", url: "/api/weather", token: valid, want: http.StatusBadRequest},
 		{name: "tide: 正しいトークンならハンドラに届く", url: "/api/conditions/tide", token: valid, want: http.StatusBadRequest},
 	}
 
