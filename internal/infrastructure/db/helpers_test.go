@@ -20,6 +20,9 @@ import (
 // *sql.DB を返すのだ。後始末は t.Cleanup に登録するのだ。
 func setupTestDB(t *testing.T) *sql.DB {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("testcontainers を使うので -short では飛ばす")
+	}
 	ctx := context.Background()
 
 	container, err := postgres.Run(ctx, "postgres:17",
