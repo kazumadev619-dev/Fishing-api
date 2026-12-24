@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -18,15 +19,17 @@ type TideFetcher interface {
 
 type TideHandler struct {
 	usecase TideFetcher
+	now     func() time.Time
 }
 
 func NewTideHandler(uc TideFetcher) *TideHandler {
-	return &TideHandler{usecase: uc}
+	return &TideHandler{usecase: uc, now: time.Now}
 }
 
 var (
-	prefCodeRegex = regexp.MustCompile(`^[0-9]{1,2}$`)
-	portCodeRegex = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
+	// 番号は、先頭に 0 を付けない数字だけを通す（1つの港に書き方は1つ。Next と同じ）。
+	prefCodeRegex = regexp.MustCompile(`^(0|[1-9][0-9]?)$`)
+	portCodeRegex = regexp.MustCompile(`^(0|[1-9][0-9]{0,3})$`)
 	tideRanges    = []string{"day", "week", "month"}
 	// 日本は夏時間が無いので固定のずれでよい。
 	jst = time.FixedZone("JST", 9*60*60)
@@ -42,15 +45,39 @@ func tideBadRequest(msg string) openapi.GetTide400JSONResponse {
 	}
 }
 
+// dateRangeDays は、受け付ける日付の幅（JST の今日から何日後までか）。
+const dateRangeDays = 7
+
+// dateOrToday は date の既定値（JST の今日）を入れる。空は省略と同じ（Next の get('date') || 今日）。
+func dateOrToday(date string, now time.Time) string {
+	if date == "" {
+		return now.In(jst).Format(time.DateOnly)
+	}
+	return date
+}
+
+// dateError は日付の形と範囲を、Next と同じ順と文言で確かめる。正しければ空文字。
+// now には、dateOrToday に渡したものと同じ時刻を渡す（途中で日付が変わっても食い違わないように）。
+func dateError(date string, now time.Time) string {
+	if !isValidDate(date) {
+		return "Invalid date. Use an existing date in YYYY-MM-DD format"
+	}
+	today := now.In(jst)
+	// YYYY-MM-DD どうしなので、文字列の順が日付の順になる
+	if date < today.Format(time.DateOnly) || date > today.AddDate(0, 0, dateRangeDays).Format(time.DateOnly) {
+		return fmt.Sprintf("Invalid date. Must be from today to %d days ahead (JST)", dateRangeDays)
+	}
+	return ""
+}
+
 // tideQuery はクエリを受け取り、既定値（range は week、date は JST の今日）を入れて確かめる。
 // 不正なら Next と同じ文言を返す。
-func tideQuery(prefCode, portCode, date, tideRange string) (string, string, string, string, string) {
-	if date == "" {
-		date = time.Now().In(jst).Format("2006-01-02")
-	}
+func tideQuery(prefCode, portCode, date, tideRange string, now time.Time) (string, string, string, string, string) {
+	date = dateOrToday(date, now)
 	if tideRange == "" {
 		tideRange = "week"
 	}
+	dateErr := dateError(date, now)
 	var errMsg string
 	switch {
 	case prefCode == "":
@@ -61,8 +88,8 @@ func tideQuery(prefCode, portCode, date, tideRange string) (string, string, stri
 		errMsg = "Invalid prefectureCode format"
 	case !portCodeRegex.MatchString(portCode):
 		errMsg = "Invalid portCode format"
-	case !isValidDate(date):
-		errMsg = "Invalid date. Use an existing date in YYYY-MM-DD format"
+	case dateErr != "":
+		errMsg = dateErr
 	case !slices.Contains(tideRanges, tideRange):
 		errMsg = "Invalid range. Must be one of: day, week, month"
 	}
@@ -80,7 +107,7 @@ func (h *TideHandler) GetTide(ctx context.Context, req openapi.GetTideRequestObj
 		rangeParam = string(*req.Params.Range)
 	}
 
-	prefCode, portCode, date, tideRange, errMsg := tideQuery(req.Params.PrefectureCode, req.Params.PortCode, dateParam, rangeParam)
+	prefCode, portCode, date, tideRange, errMsg := tideQuery(req.Params.PrefectureCode, req.Params.PortCode, dateParam, rangeParam, h.now())
 	if errMsg != "" {
 		return tideBadRequest(errMsg), nil
 	}

@@ -32,8 +32,10 @@ func (m *MockScoreUsecase) GetScore(ctx context.Context, q score.Query) (*score.
 
 func serveScores(uc ScoreFetcher, url string) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
+	sh := NewScoreHandler(uc)
+	sh.now = testNow
 	r := gin.New()
-	RegisterOpenAPI(r, nil, nil, NewScoreHandler(uc), nil, nil)
+	RegisterOpenAPI(r, nil, nil, sh, nil, nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, url, nil))
 	return w
@@ -130,8 +132,7 @@ func TestScoreHandler_Get_OmitsTideNameWhenAbsent(t *testing.T) {
 
 func TestScoreHandler_Get_DefaultsDateToTodayJST(t *testing.T) {
 	m := &MockScoreUsecase{}
-	today := time.Now().In(jst).Format("2006-01-02")
-	m.On("GetScore", mock.Anything, mock.MatchedBy(func(q score.Query) bool { return q.Date == today })).Return(sampleScore(), nil)
+	m.On("GetScore", mock.Anything, mock.MatchedBy(func(q score.Query) bool { return q.Date == "2026-11-27" })).Return(sampleScore(), nil)
 
 	assert.Equal(t, http.StatusOK, serveScores(m, "/api/scores?lat=35&lon=139&prefectureCode=13&portCode=2").Code)
 	assert.Equal(t, http.StatusOK, serveScores(m, "/api/scores?lat=35&lon=139&prefectureCode=13&portCode=2&date=").Code)

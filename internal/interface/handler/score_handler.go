@@ -19,26 +19,19 @@ type ScoreFetcher interface {
 
 type ScoreHandler struct {
 	usecase ScoreFetcher
+	now     func() time.Time
 }
 
 func NewScoreHandler(uc ScoreFetcher) *ScoreHandler {
-	return &ScoreHandler{usecase: uc}
+	return &ScoreHandler{usecase: uc, now: time.Now}
 }
 
 func scoresBadRequest(msg string) openapi.GetScores400JSONResponse {
 	return openapi.GetScores400JSONResponse{ErrorJSONResponse: openapi.ErrorJSONResponse{Error: msg}}
 }
 
-// scoresDate は date の既定値（JST の今日）を入れる。空は省略と同じ（Next の get('date') || 今日）。
-func scoresDate(date string) string {
-	if date == "" {
-		return time.Now().In(jst).Format("2006-01-02")
-	}
-	return date
-}
-
 // scoresQueryError は prefectureCode・portCode・date を、Next と同じ順と文言で確かめる。正しければ空文字。
-func scoresQueryError(prefCode, portCode, date string) string {
+func scoresQueryError(prefCode, portCode, date string, now time.Time) string {
 	switch {
 	case prefCode == "" || portCode == "":
 		return "Missing required parameters: prefectureCode, portCode"
@@ -46,10 +39,8 @@ func scoresQueryError(prefCode, portCode, date string) string {
 		return "Invalid prefectureCode format"
 	case !portCodeRegex.MatchString(portCode):
 		return "Invalid portCode format"
-	case !isValidDate(date):
-		return "Invalid date. Use an existing date in YYYY-MM-DD format"
 	}
-	return ""
+	return dateError(date, now)
 }
 
 func (h *ScoreHandler) GetScores(ctx context.Context, req openapi.GetScoresRequestObject) (openapi.GetScoresResponseObject, error) {
@@ -63,8 +54,9 @@ func (h *ScoreHandler) GetScores(ctx context.Context, req openapi.GetScoresReque
 	if p.Date != nil {
 		date = *p.Date
 	}
-	date = scoresDate(date)
-	if msg := scoresQueryError(p.PrefectureCode, p.PortCode, date); msg != "" {
+	now := h.now()
+	date = dateOrToday(date, now)
+	if msg := scoresQueryError(p.PrefectureCode, p.PortCode, date, now); msg != "" {
 		return scoresBadRequest(msg), nil
 	}
 	skipCache := p.SkipCache != nil && *p.SkipCache == "true"
