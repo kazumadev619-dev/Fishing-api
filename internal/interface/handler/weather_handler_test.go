@@ -37,7 +37,7 @@ func (m *MockWeatherUsecase) GetForecast(ctx context.Context, lat, lon float64, 
 func serveWeather(m *MockWeatherUsecase, url string) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	RegisterOpenAPI(r, NewWeatherHandler(m, true), nil, nil, nil, nil)
+	RegisterOpenAPI(r, NewWeatherHandler(m), nil, nil, nil, nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, url, nil))
 	return w
@@ -175,21 +175,4 @@ func TestWeatherHandler_Errors(t *testing.T) {
 			m.AssertExpectations(t)
 		})
 	}
-}
-
-// キーが未設定なら、クエリの検証とキャッシュより前に 503 を返す（Next の weather/route.ts と同じ順）。
-func TestWeatherHandler_NotConfigured(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-	m := &MockWeatherUsecase{}
-	r := gin.New()
-	RegisterOpenAPI(r, NewWeatherHandler(m, false), nil, nil, nil, nil)
-
-	for _, url := range []string{"/api/weather?lat=35&lon=139", "/api/weather?lat=999&type=bogus"} {
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, url, nil))
-
-		assert.Equal(t, http.StatusServiceUnavailable, w.Code, url)
-		assert.JSONEq(t, `{"error":"Weather API is not configured","code":"API_NOT_CONFIGURED","status":503}`, w.Body.String())
-	}
-	m.AssertExpectations(t) // usecase（キャッシュを含む）は呼ばない
 }

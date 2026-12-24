@@ -100,11 +100,11 @@ func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) (
 	// Handlers
 	handlers := &router.Handlers{
 		Auth:     handler.NewAuthHandler(authUC),
-		Weather:  handler.NewWeatherHandler(weatherUC, cfg.External.OpenWeatherAPIKey != ""),
+		Weather:  handler.NewWeatherHandler(weatherUC),
 		Tide:     handler.NewTideHandler(tideUC),
-		Score:    handler.NewScoreHandler(scoreUC, cfg.External.OpenWeatherAPIKey != ""),
+		Score:    handler.NewScoreHandler(scoreUC),
 		Port:     handler.NewPortHandler(portUC),
-		Location: handler.NewLocationHandler(locationUC, cfg.External.GoogleMapsAPIKey != ""),
+		Location: handler.NewLocationHandler(locationUC),
 		Favorite: handler.NewFavoriteHandler(favoriteUC),
 	}
 

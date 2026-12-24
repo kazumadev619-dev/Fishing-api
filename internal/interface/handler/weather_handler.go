@@ -20,12 +20,11 @@ type WeatherFetcher interface {
 }
 
 type WeatherHandler struct {
-	usecase       WeatherFetcher
-	apiConfigured bool // OpenWeatherMap のキーが設定されているか
+	usecase WeatherFetcher
 }
 
-func NewWeatherHandler(uc WeatherFetcher, apiConfigured bool) *WeatherHandler {
-	return &WeatherHandler{usecase: uc, apiConfigured: apiConfigured}
+func NewWeatherHandler(uc WeatherFetcher) *WeatherHandler {
+	return &WeatherHandler{usecase: uc}
 }
 
 var weatherUnits = []string{"standard", "metric", "imperial"}
@@ -42,24 +41,9 @@ func weatherBadRequest(msg string) openapi.GetWeather400JSONResponse {
 	}
 }
 
-func weatherNotConfigured(ctx context.Context) openapi.GetWeather503JSONResponse {
-	slog.ErrorContext(ctx, "OPENWEATHER_API_KEY is not configured")
-	code := openapi.APINOTCONFIGURED
-	status := http.StatusServiceUnavailable
-	return openapi.GetWeather503JSONResponse{
-		Error:  "Weather API is not configured",
-		Code:   &code,
-		Status: &status,
-	}
-}
-
 func (h *WeatherHandler) GetWeather(ctx context.Context, req openapi.GetWeatherRequestObject) (openapi.GetWeatherResponseObject, error) {
 	reqCtx, path := requestContext(ctx)
 
-	// Next と同じく、クエリの検証とキャッシュより前に確かめる。
-	if !h.apiConfigured {
-		return weatherNotConfigured(reqCtx), nil
-	}
 	if err := validator.ValidateCoordinates(req.Params.Lat, req.Params.Lon); err != nil {
 		return weatherBadRequest(err.Error()), nil
 	}
