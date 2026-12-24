@@ -177,6 +177,14 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			wantStatus: http.StatusBadGateway,
 		},
 		{
+			name: "scores 503 (DB_UNAVAILABLE)",
+			url:  "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
+			setupScore: func(m *MockScoreUsecase) {
+				m.On("GetScore", mock.Anything, mock.Anything).Return(nil, domain.ErrDBUnavailable)
+			},
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
 			name: "scores 504",
 			url:  "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
 			setupScore: func(m *MockScoreUsecase) {

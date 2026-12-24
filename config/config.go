@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 )
 
 type Config struct {
@@ -100,7 +101,7 @@ func (c *Config) validate() error {
 		{"GOOGLE_MAPS_API_KEY", c.External.GoogleMapsAPIKey},
 	}
 	for _, r := range required {
-		if r.val == "" {
+		if strings.TrimSpace(r.val) == "" {
 			return fmt.Errorf("required environment variable not set: %s", r.key)
 		}
 	}

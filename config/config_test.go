@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,34 +38,37 @@ func TestLoad_Success(t *testing.T) {
 }
 
 func TestLoad_MissingRequired(t *testing.T) {
-	for _, key := range []string{"DATABASE_URL", "OPENWEATHER_API_KEY", "GOOGLE_MAPS_API_KEY"} {
-		t.Run(key, func(t *testing.T) {
-			setRequiredEnv(t)
-			t.Setenv(key, "")
+	keys := []string{
+		"DATABASE_URL", "JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET",
+		"INTERNAL_TOKEN_SECRET", "OPENWEATHER_API_KEY", "GOOGLE_MAPS_API_KEY",
+	}
+	cases := []struct {
+		name string
+		set  func(t *testing.T, key string)
+	}{
+		{"未設定", func(t *testing.T, key string) { require.NoError(t, os.Unsetenv(key)) }}, // 元の値は setRequiredEnv の t.Setenv が戻す
+		{"空文字", func(t *testing.T, key string) { t.Setenv(key, "") }},
+		{"空白だけ", func(t *testing.T, key string) { t.Setenv(key, strings.Repeat(" ", 31)+"\t\n") }}, // 内部トークンの鍵の長さは満たす
+	}
+	for _, key := range keys {
+		for _, tt := range cases {
+			t.Run(key+"/"+tt.name, func(t *testing.T) {
+				setRequiredEnv(t)
+				tt.set(t, key)
 
-			_, err := Load()
-			assert.EqualError(t, err, "required environment variable not set: "+key)
-		})
+				_, err := Load()
+				assert.EqualError(t, err, "required environment variable not set: "+key)
+			})
+		}
 	}
 }
 
-func TestLoad_InvalidInternalTokenSecret(t *testing.T) {
-	tests := []struct {
-		name   string
-		secret string
-	}{
-		{name: "未設定", secret: ""},
-		{name: "31 バイト", secret: testInternalSecret[:31]},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			setRequiredEnv(t)
-			t.Setenv("INTERNAL_TOKEN_SECRET", tt.secret)
+func TestLoad_ShortInternalTokenSecret(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("INTERNAL_TOKEN_SECRET", testInternalSecret[:31])
 
-			_, err := Load()
-			assert.ErrorContains(t, err, "INTERNAL_TOKEN_SECRET")
-		})
-	}
+	_, err := Load()
+	assert.EqualError(t, err, "INTERNAL_TOKEN_SECRET must be at least 32 bytes")
 }
 
 func TestLoad_CustomPort(t *testing.T) {
