@@ -7,17 +7,16 @@ info:
   description: |
     FishingConditionsApp のバックエンド。応答の形は Next の Route Handler と同じにする（ADR 0006）。
     エラーの3分類は Next の docs/reference/api-error-handling.md に従う。
-    上流の失敗は 502、上流のタイムアウトは 504、DB の接続の失敗と設定の不足は 503 にする。
+    上流の失敗は 502、上流のタイムアウトは 504、DB の接続の失敗は 503 にする。
     どのパスも、Next が署名した内部トークンをヘッダー X-Internal-Token に要る（ADR 0006）。
     形式は JWT（HS256）で、iss は fishing-app、aud は fishing-api、sub は user.id（UUID）、exp は必須（発行から60秒）。
-    確かめられなければ、クエリや設定の確認より先に 401（UNAUTHORIZED）を返す。
+    確かめられなければ、クエリの確認より先に 401（UNAUTHORIZED）を返す。
 paths:
   /api/weather:
     get:
       operationId: getWeather
       summary: 現在の天気か5日間の予報
       description: |
-        OpenWeatherMap のキーが無ければ、クエリを確かめる前に 503（API_NOT_CONFIGURED）を返す。
         クエリの誤りは、lat と lon、type、units の順に確かめる。
       parameters:
         - name: lat
@@ -89,7 +88,6 @@ paths:
       operationId: getScores
       summary: 釣りやすさスコア
       description: |
-        OpenWeatherMap のキーが無ければ、クエリを確かめる前に 503（API_NOT_CONFIGURED）を返す。
         クエリの誤りは、lat と lon、prefectureCode と portCode の有無、それぞれの形、date の順に確かめる。
         天気と潮汐は並べて取る。どちらかが失敗したら、もう片方の完了を待ってから失敗にする
         （両方失敗なら天気の失敗を理由にする）。スコアは、両方取れたときだけ出す。
@@ -165,7 +163,6 @@ paths:
       operationId: searchLocations
       summary: 地名か住所から場所を探す
       description: |
-        Google Maps のキーが無ければ、クエリを確かめる前に 503（API_NOT_CONFIGURED）を返す。
         クエリの誤りは、q の有無、2文字以上、200文字以下、制御文字、limit の形、limit が1以上の順に確かめる。
         文字数は JavaScript の length と同じく UTF-16 の単位で数える。
         上流には前後の空白を除いた q を送り、japan も 日本 も含まなければ ", Japan" を足す。
@@ -195,7 +192,6 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
-        "503": { $ref: "#/components/responses/Error" }
         "504": { $ref: "#/components/responses/Error" }
 components:
   responses:
@@ -276,7 +272,7 @@ components:
         code: { $ref: "#/components/schemas/ErrorCode" }
         status:
           type: integer
-          description: HTTP のステータス。400 と 401、500 の一部、API_NOT_CONFIGURED だけに付く
+          description: HTTP のステータス。400 と 401、500 の一部だけに付く
         success:
           type: boolean
           description: weather の 500・502・504 だけに付き、値は false
@@ -289,12 +285,11 @@ components:
         UNAUTHORIZED は内部トークンが無いか不正（401）。
         INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
         TIMEOUT は 504、ほかの上流の失敗（RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）は 502。
-        API_NOT_CONFIGURED と DB_UNAVAILABLE は 503。
+        DB_UNAVAILABLE は 503。
       enum:
         - UNAUTHORIZED
         - INVALID_PARAMS
         - INTERNAL_ERROR
-        - API_NOT_CONFIGURED
         - DB_UNAVAILABLE
         - TIMEOUT
         - RATE_LIMITED

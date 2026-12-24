@@ -100,15 +100,14 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 	}
 
 	tests := []struct {
-		name          string
-		url           string
-		apiConfigured bool
-		setupWeather  func(m *MockWeatherUsecase)
-		setupTide     func(m *MockTideUsecase)
-		setupScore    func(m *MockScoreUsecase)
-		ports         stubPortLister
-		wantStatus    int
-		noToken       bool // 内部トークンのミドルウェアを通し、ヘッダー無しで呼ぶ
+		name         string
+		url          string
+		setupWeather func(m *MockWeatherUsecase)
+		setupTide    func(m *MockTideUsecase)
+		setupScore   func(m *MockScoreUsecase)
+		ports        stubPortLister
+		wantStatus   int
+		noToken      bool // 内部トークンのミドルウェアを通し、ヘッダー無しで呼ぶ
 	}{
 		{
 			name:       "ports 200（null の項目あり）",
@@ -116,10 +115,9 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			ports:      stubPortLister{ports: []*entity.Port{{Name: "芝浦", PrefectureCode: "13", PortCode: "2"}}},
 			wantStatus: http.StatusOK,
 		},
-		{name: "search 200", url: "/api/locations/search?q=ab", apiConfigured: true, wantStatus: http.StatusOK},
-		{name: "search 400（q が無い）", url: "/api/locations/search", apiConfigured: true, wantStatus: http.StatusBadRequest},
+		{name: "search 200", url: "/api/locations/search?q=ab", wantStatus: http.StatusOK},
+		{name: "search 400（q が無い）", url: "/api/locations/search", wantStatus: http.StatusBadRequest},
 		{name: "search 401", url: "/api/locations/search?q=ab", noToken: true, wantStatus: http.StatusUnauthorized},
-		{name: "search 503", url: "/api/locations/search?q=ab", wantStatus: http.StatusServiceUnavailable},
 		{name: "ports 401", url: "/api/ports", noToken: true, wantStatus: http.StatusUnauthorized},
 		{name: "ports 500", url: "/api/ports", ports: stubPortLister{err: errors.New("boom")}, wantStatus: http.StatusInternalServerError},
 		{name: "ports 503", url: "/api/ports", ports: stubPortLister{err: domain.ErrDBUnavailable}, wantStatus: http.StatusServiceUnavailable},
@@ -136,48 +134,42 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			wantStatus: http.StatusUnauthorized,
 		},
 		{
-			name:          "scores 200",
-			url:           "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
-			apiConfigured: true,
+			name: "scores 200",
+			url:  "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
 			setupScore: func(m *MockScoreUsecase) {
 				m.On("GetScore", mock.Anything, mock.Anything).Return(sampleScore(), nil)
 			},
 			wantStatus: http.StatusOK,
 		},
 		{
-			name:          "scores 200 (skipCache)",
-			url:           "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27&skipCache=true",
-			apiConfigured: true,
+			name: "scores 200 (skipCache)",
+			url:  "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27&skipCache=true",
 			setupScore: func(m *MockScoreUsecase) {
 				m.On("GetScore", mock.Anything, mock.Anything).Return(sampleScore(), nil)
 			},
 			wantStatus: http.StatusOK,
 		},
 		{
-			name:          "scores 400 (range error)",
-			url:           "/api/scores?lat=999&lon=139.69&prefectureCode=13&portCode=2",
-			apiConfigured: true,
-			wantStatus:    http.StatusBadRequest,
+			name:       "scores 400 (range error)",
+			url:        "/api/scores?lat=999&lon=139.69&prefectureCode=13&portCode=2",
+			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:          "scores 400 (wrapper missing param)",
-			url:           "/api/scores?lat=35.68&lon=139.69&portCode=2",
-			apiConfigured: true,
-			wantStatus:    http.StatusBadRequest,
+			name:       "scores 400 (wrapper missing param)",
+			url:        "/api/scores?lat=35.68&lon=139.69&portCode=2",
+			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:          "scores 500",
-			url:           "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
-			apiConfigured: true,
+			name: "scores 500",
+			url:  "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
 			setupScore: func(m *MockScoreUsecase) {
 				m.On("GetScore", mock.Anything, mock.Anything).Return(nil, errors.New("boom"))
 			},
 			wantStatus: http.StatusInternalServerError,
 		},
 		{
-			name:          "scores 502",
-			url:           "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
-			apiConfigured: true,
+			name: "scores 502",
+			url:  "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
 			setupScore: func(m *MockScoreUsecase) {
 				m.On("GetScore", mock.Anything, mock.Anything).
 					Return(nil, &domain.UpstreamError{Kind: domain.UpstreamServerError, StatusCode: 503, Retryable: true})
@@ -185,14 +177,16 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			wantStatus: http.StatusBadGateway,
 		},
 		{
-			name:       "scores 503 (API_NOT_CONFIGURED)",
-			url:        "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2",
+			name: "scores 503 (DB_UNAVAILABLE)",
+			url:  "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
+			setupScore: func(m *MockScoreUsecase) {
+				m.On("GetScore", mock.Anything, mock.Anything).Return(nil, domain.ErrDBUnavailable)
+			},
 			wantStatus: http.StatusServiceUnavailable,
 		},
 		{
-			name:          "scores 504",
-			url:           "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
-			apiConfigured: true,
+			name: "scores 504",
+			url:  "/api/scores?lat=35.68&lon=139.69&prefectureCode=13&portCode=2&date=2026-11-27",
 			setupScore: func(m *MockScoreUsecase) {
 				m.On("GetScore", mock.Anything, mock.Anything).
 					Return(nil, &domain.UpstreamError{Kind: domain.UpstreamTimeout, Retryable: true})
@@ -206,18 +200,16 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			wantStatus: http.StatusUnauthorized,
 		},
 		{
-			name:          "weather current 200",
-			url:           "/api/weather?lat=35.68&lon=139.69",
-			apiConfigured: true,
+			name: "weather current 200",
+			url:  "/api/weather?lat=35.68&lon=139.69",
 			setupWeather: func(m *MockWeatherUsecase) {
 				m.On("GetCurrent", mock.Anything, 35.68, 139.69, "metric").Return(sampleWeather, false, nil)
 			},
 			wantStatus: http.StatusOK,
 		},
 		{
-			name:          "weather forecast 200",
-			url:           "/api/weather?lat=35.68&lon=139.69&type=forecast",
-			apiConfigured: true,
+			name: "weather forecast 200",
+			url:  "/api/weather?lat=35.68&lon=139.69&type=forecast",
 			setupWeather: func(m *MockWeatherUsecase) {
 				m.On("GetForecast", mock.Anything, 35.68, 139.69, "metric").
 					Return(json.RawMessage(`{"cod":"200","cnt":1,"list":[{"dt":1700020000}]}`), true, nil)
@@ -225,30 +217,26 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			wantStatus: http.StatusOK,
 		},
 		{
-			name:          "weather 400 (range error)",
-			url:           "/api/weather?lat=999&lon=139.69",
-			apiConfigured: true,
-			wantStatus:    http.StatusBadRequest,
+			name:       "weather 400 (range error)",
+			url:        "/api/weather?lat=999&lon=139.69",
+			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:          "weather 400 (wrapper parse error)",
-			url:           "/api/weather?lat=abc&lon=139.69",
-			apiConfigured: true,
-			wantStatus:    http.StatusBadRequest,
+			name:       "weather 400 (wrapper parse error)",
+			url:        "/api/weather?lat=abc&lon=139.69",
+			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:          "weather 500",
-			url:           "/api/weather?lat=35.68&lon=139.69",
-			apiConfigured: true,
+			name: "weather 500",
+			url:  "/api/weather?lat=35.68&lon=139.69",
 			setupWeather: func(m *MockWeatherUsecase) {
 				m.On("GetCurrent", mock.Anything, 35.68, 139.69, "metric").Return(nil, false, errors.New("boom"))
 			},
 			wantStatus: http.StatusInternalServerError,
 		},
 		{
-			name:          "weather 502",
-			url:           "/api/weather?lat=35.68&lon=139.69",
-			apiConfigured: true,
+			name: "weather 502",
+			url:  "/api/weather?lat=35.68&lon=139.69",
 			setupWeather: func(m *MockWeatherUsecase) {
 				m.On("GetCurrent", mock.Anything, 35.68, 139.69, "metric").
 					Return(nil, false, &domain.UpstreamError{Kind: domain.UpstreamServerError, StatusCode: 503, Retryable: true})
@@ -256,24 +244,16 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			wantStatus: http.StatusBadGateway,
 		},
 		{
-			name:          "weather 503 (API_NOT_CONFIGURED)",
-			url:           "/api/weather?lat=35.68&lon=139.69",
-			apiConfigured: false,
-			wantStatus:    http.StatusServiceUnavailable,
-		},
-		{
-			name:          "weather 503 (DB_UNAVAILABLE)",
-			url:           "/api/weather?lat=35.68&lon=139.69",
-			apiConfigured: true,
+			name: "weather 503 (DB_UNAVAILABLE)",
+			url:  "/api/weather?lat=35.68&lon=139.69",
 			setupWeather: func(m *MockWeatherUsecase) {
 				m.On("GetCurrent", mock.Anything, 35.68, 139.69, "metric").Return(nil, false, domain.ErrDBUnavailable)
 			},
 			wantStatus: http.StatusServiceUnavailable,
 		},
 		{
-			name:          "weather 504",
-			url:           "/api/weather?lat=35.68&lon=139.69",
-			apiConfigured: true,
+			name: "weather 504",
+			url:  "/api/weather?lat=35.68&lon=139.69",
 			setupWeather: func(m *MockWeatherUsecase) {
 				m.On("GetCurrent", mock.Anything, 35.68, 139.69, "metric").
 					Return(nil, false, &domain.UpstreamError{Kind: domain.UpstreamTimeout, Retryable: true})
@@ -281,48 +261,42 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			wantStatus: http.StatusGatewayTimeout,
 		},
 		{
-			name:          "tide 200 (cached)",
-			url:           "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27&range=day",
-			apiConfigured: true,
+			name: "tide 200 (cached)",
+			url:  "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27&range=day",
 			setupTide: func(m *MockTideUsecase) {
 				m.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "day").Return(sampleTide, true, nil)
 			},
 			wantStatus: http.StatusOK,
 		},
 		{
-			name:          "tide 200 (fresh, moon name null)",
-			url:           "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-28&range=week",
-			apiConfigured: true,
+			name: "tide 200 (fresh, moon name null)",
+			url:  "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-28&range=week",
 			setupTide: func(m *MockTideUsecase) {
 				m.On("GetTideData", mock.Anything, "13", "2", "2026-11-28", "week").Return(sampleTideNullMoon, false, nil)
 			},
 			wantStatus: http.StatusOK,
 		},
 		{
-			name:          "tide 400 (wrapper missing param)",
-			url:           "/api/conditions/tide?portCode=2",
-			apiConfigured: true,
-			wantStatus:    http.StatusBadRequest,
+			name:       "tide 400 (wrapper missing param)",
+			url:        "/api/conditions/tide?portCode=2",
+			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:          "tide 400 (invalid date)",
-			url:           "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-02-30",
-			apiConfigured: true,
-			wantStatus:    http.StatusBadRequest,
+			name:       "tide 400 (invalid date)",
+			url:        "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-02-30",
+			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:          "tide 500",
-			url:           "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27",
-			apiConfigured: true,
+			name: "tide 500",
+			url:  "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27",
 			setupTide: func(m *MockTideUsecase) {
 				m.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "week").Return(nil, false, errors.New("boom"))
 			},
 			wantStatus: http.StatusInternalServerError,
 		},
 		{
-			name:          "tide 502",
-			url:           "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27",
-			apiConfigured: true,
+			name: "tide 502",
+			url:  "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27",
 			setupTide: func(m *MockTideUsecase) {
 				m.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "week").
 					Return(nil, false, &domain.UpstreamError{Kind: domain.UpstreamClientError, StatusCode: 400, Retryable: false})
@@ -330,18 +304,16 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			wantStatus: http.StatusBadGateway,
 		},
 		{
-			name:          "tide 503",
-			url:           "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27",
-			apiConfigured: true,
+			name: "tide 503",
+			url:  "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27",
 			setupTide: func(m *MockTideUsecase) {
 				m.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "week").Return(nil, false, domain.ErrDBUnavailable)
 			},
 			wantStatus: http.StatusServiceUnavailable,
 		},
 		{
-			name:          "tide 504",
-			url:           "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27",
-			apiConfigured: true,
+			name: "tide 504",
+			url:  "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27",
 			setupTide: func(m *MockTideUsecase) {
 				m.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "week").
 					Return(nil, false, &domain.UpstreamError{Kind: domain.UpstreamTimeout, Retryable: true})
@@ -371,7 +343,7 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			if tt.noToken {
 				routes = r.Group("", middleware.InternalToken("test-internal-token-secret-32byte"))
 			}
-			RegisterOpenAPI(routes, NewWeatherHandler(mw, tt.apiConfigured), NewTideHandler(mt), NewScoreHandler(ms, tt.apiConfigured), NewPortHandler(&tt.ports), NewLocationHandler(&stubSearcher{}, tt.apiConfigured))
+			RegisterOpenAPI(routes, NewWeatherHandler(mw), NewTideHandler(mt), NewScoreHandler(ms), NewPortHandler(&tt.ports), NewLocationHandler(&stubSearcher{}))
 
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, tt.url, nil)
 			w := httptest.NewRecorder()

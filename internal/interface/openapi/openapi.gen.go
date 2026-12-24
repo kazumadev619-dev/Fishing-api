@@ -18,23 +18,20 @@ import (
 
 // Defines values for ErrorCode.
 const (
-	APINOTCONFIGURED ErrorCode = "API_NOT_CONFIGURED"
-	CLIENTERROR      ErrorCode = "CLIENT_ERROR"
-	DBUNAVAILABLE    ErrorCode = "DB_UNAVAILABLE"
-	INTERNALERROR    ErrorCode = "INTERNAL_ERROR"
-	INVALIDPARAMS    ErrorCode = "INVALID_PARAMS"
-	NETWORKERROR     ErrorCode = "NETWORK_ERROR"
-	RATELIMITED      ErrorCode = "RATE_LIMITED"
-	SERVERERROR      ErrorCode = "SERVER_ERROR"
-	TIMEOUT          ErrorCode = "TIMEOUT"
-	UNAUTHORIZED     ErrorCode = "UNAUTHORIZED"
+	CLIENTERROR   ErrorCode = "CLIENT_ERROR"
+	DBUNAVAILABLE ErrorCode = "DB_UNAVAILABLE"
+	INTERNALERROR ErrorCode = "INTERNAL_ERROR"
+	INVALIDPARAMS ErrorCode = "INVALID_PARAMS"
+	NETWORKERROR  ErrorCode = "NETWORK_ERROR"
+	RATELIMITED   ErrorCode = "RATE_LIMITED"
+	SERVERERROR   ErrorCode = "SERVER_ERROR"
+	TIMEOUT       ErrorCode = "TIMEOUT"
+	UNAUTHORIZED  ErrorCode = "UNAUTHORIZED"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
 func (e ErrorCode) Valid() bool {
 	switch e {
-	case APINOTCONFIGURED:
-		return true
 	case CLIENTERROR:
 		return true
 	case DBUNAVAILABLE:
@@ -242,7 +239,7 @@ type Coordinates struct {
 // ErrorCode UNAUTHORIZED は内部トークンが無いか不正（401）。
 // INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
 // TIMEOUT は 504、ほかの上流の失敗（RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）は 502。
-// API_NOT_CONFIGURED と DB_UNAVAILABLE は 503。
+// DB_UNAVAILABLE は 503。
 type ErrorCode string
 
 // ErrorResponse defines model for ErrorResponse.
@@ -250,7 +247,7 @@ type ErrorResponse struct {
 	// Code UNAUTHORIZED は内部トークンが無いか不正（401）。
 	// INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
 	// TIMEOUT は 504、ほかの上流の失敗（RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）は 502。
-	// API_NOT_CONFIGURED と DB_UNAVAILABLE は 503。
+	// DB_UNAVAILABLE は 503。
 	Code *ErrorCode `json:"code,omitempty"`
 
 	// Error 利用者向けの文言。502・503・504 は code ごとの固定文言で、上流の本文は入れない
@@ -259,7 +256,7 @@ type ErrorResponse struct {
 	// Retryable 502・504 だけに付く。同じ要求をもう一度送ってよいか
 	Retryable *bool `json:"retryable,omitempty"`
 
-	// Status HTTP のステータス。400 と 401、500 の一部、API_NOT_CONFIGURED だけに付く
+	// Status HTTP のステータス。400 と 401、500 の一部だけに付く
 	Status *int `json:"status,omitempty"`
 
 	// Success weather の 500・502・504 だけに付き、値は false
@@ -1204,20 +1201,6 @@ func (response SearchLocations502JSONResponse) VisitSearchLocationsResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(502)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SearchLocations503JSONResponse ErrorResponse
-
-func (response SearchLocations503JSONResponse) VisitSearchLocationsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }

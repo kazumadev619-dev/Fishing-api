@@ -18,23 +18,15 @@ type ScoreFetcher interface {
 }
 
 type ScoreHandler struct {
-	usecase       ScoreFetcher
-	apiConfigured bool // OpenWeatherMap のキーが設定されているか
+	usecase ScoreFetcher
 }
 
-func NewScoreHandler(uc ScoreFetcher, apiConfigured bool) *ScoreHandler {
-	return &ScoreHandler{usecase: uc, apiConfigured: apiConfigured}
+func NewScoreHandler(uc ScoreFetcher) *ScoreHandler {
+	return &ScoreHandler{usecase: uc}
 }
 
 func scoresBadRequest(msg string) openapi.GetScores400JSONResponse {
 	return openapi.GetScores400JSONResponse{ErrorJSONResponse: openapi.ErrorJSONResponse{Error: msg}}
-}
-
-func notConfiguredScores(ctx context.Context) openapi.GetScores503JSONResponse {
-	slog.ErrorContext(ctx, "OPENWEATHER_API_KEY is not configured")
-	code := openapi.APINOTCONFIGURED
-	status := http.StatusServiceUnavailable
-	return openapi.GetScores503JSONResponse{Error: "Weather API is not configured", Code: &code, Status: &status}
 }
 
 // scoresDate は date の既定値（JST の今日）を入れる。空は省略と同じ（Next の get('date') || 今日）。
@@ -62,11 +54,6 @@ func scoresQueryError(prefCode, portCode, date string) string {
 
 func (h *ScoreHandler) GetScores(ctx context.Context, req openapi.GetScoresRequestObject) (openapi.GetScoresResponseObject, error) {
 	reqCtx, path := requestContext(ctx)
-
-	// Next と同じく、クエリの検証より前に確かめる。
-	if !h.apiConfigured {
-		return notConfiguredScores(reqCtx), nil
-	}
 
 	p := req.Params
 	if err := validator.ValidateCoordinates(p.Lat, p.Lon); err != nil {

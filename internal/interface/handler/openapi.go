@@ -38,10 +38,6 @@ func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler, sc *Score
 			ctx := c.Request.Context()
 			switch c.FullPath() {
 			case "/api/weather":
-				if w != nil && !w.apiConfigured {
-					writeOpenAPIResponse(ctx, weatherNotConfigured(ctx).VisitGetWeatherResponse(c.Writer))
-					return
-				}
 				_, _, parseErr := validator.ParseAndValidateCoordinates(c.Query("lat"), c.Query("lon"))
 				msg := err.Error()
 				if parseErr != nil {
@@ -60,13 +56,9 @@ func RegisterOpenAPI(r gin.IRouter, w *WeatherHandler, t *TideHandler, sc *Score
 				}
 				writeOpenAPIResponse(ctx, tideBadRequest(errMsg).VisitGetTideResponse(c.Writer))
 			case "/api/scores":
-				scoresFallback(c, sc, err)
+				scoresFallback(c, err)
 			case "/api/locations/search":
 				// 生成ラッパーが弾くのは、q が無いときだけ。
-				if l != nil && !l.apiConfigured {
-					writeOpenAPIResponse(ctx, searchNotConfigured(ctx).VisitSearchLocationsResponse(c.Writer))
-					return
-				}
 				_, msg := searchQuery(c.Query("q"), c.Query("limit"))
 				writeOpenAPIResponse(ctx, searchBadRequest(msg).VisitSearchLocationsResponse(c.Writer))
 			default:
@@ -128,12 +120,8 @@ func tideStatusFromClassified(status int, resp openapi.ErrorResponse) openapi.Ge
 }
 
 // scoresFallback は /api/scores で、生成ラッパーが必須クエリの欠落や型変換の失敗でハンドラを呼ばなかったときの応答。
-func scoresFallback(c *gin.Context, sc *ScoreHandler, err error) {
+func scoresFallback(c *gin.Context, err error) {
 	ctx := c.Request.Context()
-	if sc != nil && !sc.apiConfigured {
-		writeOpenAPIResponse(ctx, notConfiguredScores(ctx).VisitGetScoresResponse(c.Writer))
-		return
-	}
 	msg := err.Error()
 	if _, _, parseErr := validator.ParseAndValidateCoordinates(c.Query("lat"), c.Query("lon")); parseErr != nil {
 		msg = parseErr.Error()
