@@ -31,6 +31,9 @@ import (
 // startPostgres は空の PostgreSQL を起動し、接続文字列を返すのだ。
 func startPostgres(t *testing.T) string {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("testcontainers を使うので -short では飛ばす")
+	}
 	ctx := context.Background()
 
 	container, err := postgres.Run(ctx, "postgres:17",

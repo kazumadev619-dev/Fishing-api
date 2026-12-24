@@ -37,6 +37,9 @@ func TestRun_StopsWithoutDatabase(t *testing.T) {
 }
 
 func TestRun_StartsWithoutRedis(t *testing.T) {
+	if testing.Short() {
+		t.Skip("testcontainers を使うので -short では飛ばす")
+	}
 	ctx := context.Background()
 	container, err := postgres.Run(ctx, "postgres:17", postgres.BasicWaitStrategies())
 	require.NoError(t, err)

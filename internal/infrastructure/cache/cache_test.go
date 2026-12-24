@@ -13,6 +13,9 @@ import (
 
 func setupRedis(t *testing.T) *CacheClient {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("testcontainers を使うので -short では飛ばす")
+	}
 	ctx := context.Background()
 
 	container, err := tcredis.Run(ctx, "redis:7-alpine")
