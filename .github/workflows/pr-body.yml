@@ -1,0 +1,36 @@
+name: PR body
+
+on:
+  pull_request:
+    branches:
+      - main
+    # 本文だけを直しても走り直すように edited を入れる。ほかの重い検査を走らせないよう、ワークフローを分けている
+    types: [opened, synchronize, reopened, edited]
+
+# concurrency は置かない。同じ sha に取り消された実行が残ると、Renovate の自動マージが保留のままになりうる
+
+permissions:
+  contents: read
+
+jobs:
+  pr-body:
+    name: PR body
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Test the check
+        run: scripts/check-pr-body-test.sh
+
+      - name: Test sections are written
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # 本文は env で渡さない（runner がログに値を書く）。shell: bash は pipefail で jq の失敗を拾うため
+        shell: bash
+        run: jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" | scripts/check-pr-body.sh
