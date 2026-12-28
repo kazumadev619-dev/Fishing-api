@@ -273,7 +273,7 @@ components:
         detail: { type: string, description: 補足。固定の文だけを入れる }
         instance: { type: string, description: "/errors/ に trace_id を続けた値" }
         errors:
-          description: type が /problems/validation のときだけ。項目ごとの誤り
+          description: type が /problems/validation のときだけ。項目ごとの誤り。parameter は要求で使う項目の名前（lat など）。detail は開発者向けで画面には出さず、利用者が送った値そのものは入れない
           type: array
           items:
             type: object

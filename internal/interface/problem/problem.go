@@ -82,11 +82,11 @@ var table = [kindCount]row{
 	Internal:              {http.StatusInternalServerError, "about:blank", "Internal Server Error", Unexpected},
 }
 
-// detail は外のパッケージから名前を書けない型。文字列の定数は渡せるが、string の変数は渡せない。
-// これで err.Error() などの内部の文が応答に入らない。
+// detail は外のパッケージから名前を書けない型。err.Error() の変数をうっかり渡すことを型で防ぐ。
 type detail string
 
-// FieldError は入力の項目ごとの誤り。Detail は文字列の定数だけを渡せる。
+// FieldError は入力の項目ごとの誤り。Parameter は要求で使う項目の名前（lat など）をそのまま入れる。
+// Detail は開発者向けの定数の文で、画面には出さない。利用者が送った値そのものは入れない。
 type FieldError struct {
 	Parameter string `json:"parameter"`
 	Detail    detail `json:"detail"`
