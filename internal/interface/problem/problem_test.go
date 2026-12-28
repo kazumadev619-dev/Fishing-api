@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/token"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -75,14 +76,13 @@ func TestNew(t *testing.T) {
 		{"内部トークンの食い違い", InternalTokenMismatch, 401, aboutBlank, "Unauthorized"},
 		{"バグ", Internal, 500, aboutBlank, "Internal Server Error"},
 	}
-	require.Len(t, tests, int(validation), "New で作れる種類を足したら、ここにも足す")
+	require.Len(t, tests, len(table)-2, "Validation と AlreadyFavorited のほかは、全部 New で作れる")
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := write(t, New(tracedContext(t), tt.kind))
 
 			assert.Equal(t, tt.status, w.Code)
-			assert.Equal(t, "application/problem+json", w.Header().Get("Content-Type"))
 			assert.JSONEq(t, fmt.Sprintf(`{"type":%q,"title":%q,"status":%d,"instance":%q}`,
 				tt.typ, tt.title, tt.status, wantInstance), w.Body.String())
 		})
@@ -148,9 +148,23 @@ func TestWithDetail(t *testing.T) {
 	assert.Equal(t, "Invalid prefectureCode format", decode(t, w)["detail"])
 }
 
-// string の別名に変えると、err.Error() の変数を渡せてしまう。
-func TestFieldError_Detailはstringと別の型(t *testing.T) {
-	assert.NotEqual(t, reflect.TypeFor[string](), reflect.TypeOf(FieldError{}.Detail))
+// 外から名前を書けない型で受けるので、err.Error() の変数を渡せない。string や公開の型に変えると渡せてしまう。
+func TestDetail_文字列の変数を渡せない型で受ける(t *testing.T) {
+	field, ok := reflect.TypeFor[FieldError]().FieldByName("Detail")
+	require.True(t, ok)
+	tests := []struct {
+		name string
+		typ  reflect.Type
+	}{
+		{"FieldError.Detail", field.Type},
+		{"WithDetail の引数", reflect.TypeOf((*Problem).WithDetail).In(1)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.NotEmpty(t, tt.typ.PkgPath(), "このパッケージで作った型")
+			assert.False(t, token.IsExported(tt.typ.Name()), "公開しない型")
+		})
+	}
 }
 
 func TestInstance(t *testing.T) {
@@ -159,6 +173,12 @@ func TestInstance(t *testing.T) {
 		c.Request = httptest.NewRequestWithContext(tracedContext(t), http.MethodGet, "/", nil)
 
 		assert.Equal(t, wantInstance, decode(t, write(t, New(c, Internal)))["instance"])
+	})
+
+	t.Run("要求の無い gin.Context でも番号を作る", func(t *testing.T) {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+
+		assert.Regexp(t, instanceRe, decode(t, write(t, New(c, Internal)))["instance"])
 	})
 
 	t.Run("スパンが無ければ毎回ちがう番号を作る", func(t *testing.T) {
@@ -185,34 +205,32 @@ func TestWrite_RetryAfter(t *testing.T) {
 		want string
 	}{
 		{"429 は秒に切り上げる", RateLimited, 1500 * time.Millisecond, "2"},
-		{"503 にも付く", UpstreamRateLimited, 30 * time.Second, "30"},
 		{"時間が無ければ付かない", DBUnavailable, 0, ""},
-		{"429 と 503 のほかには付かない", Internal, time.Second, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := write(t, New(t.Context(), tt.kind).WithRetryAfter(tt.wait))
 
-			assert.Equal(t, tt.want, w.Header().Get("Retry-After"))
+			assert.Equal(t, tt.want, w.Result().Header.Get("Retry-After"))
 		})
 	}
 }
 
-func TestWrite_WWWAuthenticate(t *testing.T) {
-	tests := []struct {
-		name string
-		kind Kind
-		want string
-	}{
-		{"401 には付く", InternalTokenMismatch, `InternalToken realm="fishing-api"`},
-		{"401 のほかには付かない", NotFound, ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			w := write(t, New(t.Context(), tt.kind))
+// w.Header() は送ったあとの変更も見えてしまうので、実際に送られた w.Result() を比べる。
+func TestWrite_種類ごとに送るヘッダー(t *testing.T) {
+	for k := range table {
+		want := http.Header{"Content-Type": {"application/problem+json"}}
+		switch k {
+		case RateLimited, UpstreamRateLimited, DBUnavailable:
+			want.Set("Retry-After", "1")
+		case InternalTokenMismatch:
+			want.Set("WWW-Authenticate", `InternalToken realm="fishing-api"`)
+		default:
+		}
 
-			assert.Equal(t, tt.want, w.Header().Get("WWW-Authenticate"))
-		})
+		w := write(t, (&Problem{kind: k}).WithRetryAfter(time.Second))
+
+		assert.Equal(t, want, w.Result().Header, "kind %d", k)
 	}
 }
 
@@ -222,7 +240,7 @@ func TestWrite_既にあるヘッダーを消さない(t *testing.T) {
 
 	require.NoError(t, New(t.Context(), MethodNotAllowed).Write(w))
 
-	assert.Equal(t, "GET", w.Header().Get("Allow"))
+	assert.Equal(t, "GET", w.Result().Header.Get("Allow"))
 }
 
 var errBroken = errors.New("broken")
