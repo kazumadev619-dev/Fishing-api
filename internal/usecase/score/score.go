@@ -69,9 +69,9 @@ type ScoreUsecase struct {
 	group   singleflight.Group
 }
 
-// NewScoreUsecase は ScoreUsecase を生成する。timeout は1回の要求に掛ける期限で、超えたら UpstreamTimeout にする。
-func NewScoreUsecase(w WeatherSource, t TideSource, cache Cache, timeout time.Duration) *ScoreUsecase {
-	return &ScoreUsecase{weather: w, tide: t, cache: cache, timeout: timeout}
+// NewScoreUsecase は ScoreUsecase を生成する。1回の要求に domain.UpstreamRequestTimeout の期限を掛け、超えたら UpstreamTimeout にする。
+func NewScoreUsecase(w WeatherSource, t TideSource, cache Cache) *ScoreUsecase {
+	return &ScoreUsecase{weather: w, tide: t, cache: cache, timeout: domain.UpstreamRequestTimeout}
 }
 
 type cachedScore struct {

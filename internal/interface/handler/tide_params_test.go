@@ -311,7 +311,7 @@ func TestScoreParams_ScoreTimeUsesRequestClock(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			sh := NewScoreHandler(score.NewScoreUsecase(okWeather{}, &paramsSpy{}, noCache{}, time.Minute))
+			sh := NewScoreHandler(score.NewScoreUsecase(okWeather{}, &paramsSpy{}, noCache{}))
 			sh.now = clockAt(t, "2026-10-11T23:59:59.999+09:00")
 			gin.SetMode(gin.TestMode)
 			r := gin.New()

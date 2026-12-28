@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/kazumadev619-dev/fishing-api/internal/domain"
@@ -23,9 +24,11 @@ type stubSearcher struct {
 	err       error
 	query     string
 	limit     int
+	deadline  time.Time // Search が受け取った ctx の期限
 }
 
-func (s *stubSearcher) Search(_ context.Context, query string, limit int) ([]*entity.LocationSearchResult, bool, error) {
+func (s *stubSearcher) Search(ctx context.Context, query string, limit int) ([]*entity.LocationSearchResult, bool, error) {
+	s.deadline, _ = ctx.Deadline()
 	s.query, s.limit = query, limit
 	return s.results, s.fromCache, s.err
 }

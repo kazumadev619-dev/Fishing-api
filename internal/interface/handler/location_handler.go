@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 	"github.com/kazumadev619-dev/fishing-api/internal/domain/entity"
 	"github.com/kazumadev619-dev/fishing-api/internal/interface/openapi"
 )
@@ -66,6 +67,8 @@ func searchQuery(q, limitParam string) (limit int, errMsg string) {
 
 func (h *LocationHandler) SearchLocations(ctx context.Context, req openapi.SearchLocationsRequestObject) (openapi.SearchLocationsResponseObject, error) {
 	reqCtx, path := requestContext(ctx)
+	reqCtx, cancel := context.WithTimeout(reqCtx, domain.UpstreamRequestTimeout) // 外部サービスを何回呼んでも、この10秒を分け合う
+	defer cancel()
 
 	var limitParam string
 	if req.Params.Limit != nil {

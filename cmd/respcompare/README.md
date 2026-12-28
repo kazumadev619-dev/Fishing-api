@@ -22,7 +22,7 @@ go run ./cmd/respcompare -route weather,tide,scores \
 
 Go は `X-Internal-Token` に HS256 の JWT を要る。claim は `iss=fishing-app`、`aud=fishing-api`、`sub`（UUID）、`exp`（必須）。`exp - iat` は検証されない。
 
-scores は上流を最大 45 秒待つので、`exp` は全ケースが終わるまでに切れない長さ（例: 10 分）にする。ローカルの Go の署名鍵で検証用トークンを作り、環境変数に入れる。
+scores は上流を最大 10 秒待つので、`exp` は全ケースが終わるまでに切れない長さ（例: 10 分）にする。ローカルの Go の署名鍵で検証用トークンを作り、環境変数に入れる。
 
 ```sh
 export GO_INTERNAL_TOKEN="<ローカルの署名鍵で署名した、exp が 10 分後の JWT>"
