@@ -109,6 +109,11 @@ linters:
         - {pattern: '^(pgxpool\.(Pool|Conn)|pgx\.(Conn|Tx)|pgconn\.PgConn)\.(Query|QueryRow|Exec|ExecParams|Prepare|SendBatch|CopyFrom)$', msg: SQL は sqlc 経由}
         - {pattern: '^(print|println)$', msg: slog を使う}
         - {pattern: '^log\.(Logger\.(Print|Printf|Println|Fatal|Fatalf|Fatalln|Panic|Panicf|Panicln|Output)|Output)$', msg: slog を使う}
+        # エラーの応答は problem（ADR-014）で作る。例外は exclusions.rules の「エラーの応答は problem」
+        - {pattern: '^gin\.Context\.(JSON|IndentedJSON|SecureJSON|JSONP|AsciiJSON|PureJSON|XML|YAML|TOML|ProtoBuf|String|Data|DataFromReader|Render|HTML|Status|AbortWithStatus|AbortWithStatusJSON|AbortWithStatusPureJSON|AbortWithError|Negotiate)$', msg: エラーの応答は problem で作る（ADR-014）}
+        - {pattern: '^(http\.(Error|NotFound)|http\.ResponseWriter\.WriteHeader|gin\.ResponseWriter\.WriteHeader)$', msg: エラーの応答は problem で作る（ADR-014）}
+        - {pattern: '^openapi\.(\w+[45]\d\d\w*Response|ErrorResponse|ErrorJSONResponse|WeatherErrorJSONResponse|NewStrictHandler|RegisterHandlers)$', msg: エラーの応答は problem で作る（ADR-014）}
+        - {pattern: '^gin\.(Default|Recovery|RecoveryWithWriter)$', msg: エラーの応答は problem で作る（ADR-014）}
       analyze-types: true
     nolintlint:
       require-explanation: true
@@ -150,6 +155,24 @@ linters:
         linters:
           - forbidigo
         text: (panic|context\.(Background|TODO))
+      # エラーの応答は problem で作る（ADR-014）。problem 自身は応答を書く唯一の場所なので、ずっと許す
+      - {path: ^internal/interface/problem/problem\.go$, linters: [forbidigo], text: エラーの応答は problem}
+      # 以下は、まだ problem に直していないファイル。直した PR で1行ずつ消す
+      # 3: 内部トークン・panic・404/405・strict の既定のハンドラ
+      - {path: ^internal/interface/middleware/internal_token\.go$, linters: [forbidigo], text: エラーの応答は problem}
+      - {path: ^internal/interface/router/router\.go$, linters: [forbidigo], text: エラーの応答は problem}
+      - {path: ^internal/interface/handler/openapi\.go$, linters: [forbidigo], text: エラーの応答は problem}
+      # 4〜7: ルートごとのハンドラ（errors.go は最後のルートの PR で消す）
+      - {path: ^internal/interface/handler/errors\.go$, linters: [forbidigo], text: エラーの応答は problem}
+      - {path: ^internal/interface/handler/weather_handler\.go$, linters: [forbidigo], text: エラーの応答は problem}
+      - {path: ^internal/interface/handler/tide_handler\.go$, linters: [forbidigo], text: エラーの応答は problem}
+      - {path: ^internal/interface/handler/score_handler\.go$, linters: [forbidigo], text: エラーの応答は problem}
+      - {path: ^internal/interface/handler/port_handler\.go$, linters: [forbidigo], text: エラーの応答は problem}
+      - {path: ^internal/interface/handler/location_handler\.go$, linters: [forbidigo], text: エラーの応答は problem}
+      # お気に入り・認証は今ルーターに登録していない。Go に戻すときに直す
+      - {path: ^internal/interface/handler/favorite_handler\.go$, linters: [forbidigo], text: エラーの応答は problem}
+      - {path: ^internal/interface/handler/auth_handler\.go$, linters: [forbidigo], text: エラーの応答は problem}
+      - {path: ^internal/interface/middleware/auth\.go$, linters: [forbidigo], text: エラーの応答は problem}
       # 生成コードは除外（パスベースで全 linter を抑止）
       - path: db/generated/
         text: ".*"
