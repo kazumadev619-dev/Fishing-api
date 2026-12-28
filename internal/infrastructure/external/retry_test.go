@@ -159,6 +159,7 @@ func TestGetJSON_InvalidJSONIsServerError(t *testing.T) {
 	var ue *domain.UpstreamError
 	require.ErrorAs(t, err, &ue)
 	assert.Equal(t, domain.UpstreamServerError, ue.Kind)
+	assert.Equal(t, int32(1), calls.Load(), "読めない応答はやり直さない")
 }
 
 var fastDelays = [domain.UpstreamMaxAttempts - 1]time.Duration{time.Millisecond, time.Millisecond}

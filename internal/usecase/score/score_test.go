@@ -391,3 +391,20 @@ func (f *deadlineTide) GetTideData(ctx context.Context, _, _, _, _ string) (*ent
 	<-ctx.Done()
 	return nil, false, ctx.Err()
 }
+
+// 利用者が取り消した要求は、時間切れ（504）にしない。
+func TestGetScore_取り消しは時間切れにならない(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := NewScoreUsecase(&deadlineWeather{}, &deadlineTide{}, newMemCache(), domain.UpstreamRequestTimeout)
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(time.Second, cancel)
+
+		_, err := u.GetScore(ctx, today)
+		time.Sleep(domain.UpstreamRequestTimeout) // 取り消しても続く計算が、自分の期限で終わるまで
+		synctest.Wait()
+
+		require.ErrorIs(t, err, context.Canceled)
+		var ue *domain.UpstreamError
+		assert.False(t, errors.As(err, &ue))
+	})
+}

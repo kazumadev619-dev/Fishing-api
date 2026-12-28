@@ -5,9 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kazumadev619-dev/fishing-api/internal/domain"
@@ -29,40 +29,6 @@ func TestNewFetcher_ADR014の値(t *testing.T) {
 	assert.Equal(t, [2]time.Duration{200 * time.Millisecond, 500 * time.Millisecond}, f.delays)
 	assert.Equal(t, 3, domain.UpstreamMaxAttempts)
 	assert.Equal(t, 10*time.Second, domain.UpstreamRequestTimeout)
-}
-
-func TestWithJitter_間隔の20パーセントの範囲(t *testing.T) {
-	d := 500 * time.Millisecond
-	first := withJitter(d)
-	varied := false
-	for range 1000 {
-		got := withJitter(d)
-		assert.GreaterOrEqual(t, got, 400*time.Millisecond)
-		assert.LessOrEqual(t, got, 600*time.Millisecond)
-		varied = varied || got != first
-	}
-	assert.True(t, varied, "ばらつきが付く")
-}
-
-// 待ち時間は、決めた間隔（のばらつきの下限）より短くならない。上限は測らない（遅い CI で落ちないため）。
-func TestGetJSON_間隔を空けてやり直す(t *testing.T) {
-	var mu sync.Mutex
-	var times []time.Time
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		mu.Lock()
-		times = append(times, time.Now())
-		mu.Unlock()
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	defer srv.Close()
-
-	f := fastFetcher(srv.Client())
-	f.delays = [2]time.Duration{50 * time.Millisecond, 125 * time.Millisecond}
-	require.Error(t, f.getJSON(t.Context(), srv.URL, &struct{}{}))
-
-	require.Len(t, times, 3)
-	assert.GreaterOrEqual(t, times[1].Sub(times[0]), 40*time.Millisecond)
-	assert.GreaterOrEqual(t, times[2].Sub(times[1]), 100*time.Millisecond)
 }
 
 // 本文がゆっくり届いても、1回の期限（本文の読み取りを含む）で切ってやり直す。
@@ -127,6 +93,8 @@ func TestGetJSON_残り時間より長く待つなら待たない(t *testing.T) 
 	assert.Equal(t, domain.UpstreamTimeout, ue.Kind)
 	assert.Equal(t, int32(1), calls.Load())
 	assert.Less(t, time.Since(start), time.Second, "期限まで待たずに返る")
+	assert.NotContains(t, err.Error(), "%!w")
+	assert.Contains(t, err.Error(), "status 503", "直前の失敗が分かる")
 }
 
 // 取り消しは、待っている間でも、すぐ止めてやり直さない。時間切れには変えない。
@@ -194,4 +162,38 @@ func TestClients_全体の期限切れは時間切れになる(t *testing.T) {
 			assert.Equal(t, domain.UpstreamTimeout, ue.Kind)
 		})
 	}
+}
+
+func TestWithJitter_基準より短い側にも長い側にも出る(t *testing.T) {
+	d := 500 * time.Millisecond
+	var shorter, longer bool
+	for range 1000 {
+		got := withJitter(d)
+		require.GreaterOrEqual(t, got, 400*time.Millisecond)
+		require.LessOrEqual(t, got, 600*time.Millisecond)
+		shorter = shorter || got < d
+		longer = longer || got > d
+	}
+	assert.True(t, shorter, "短い側")
+	assert.True(t, longer, "長い側")
+}
+
+// 本物の待ち時間（0.2秒・0.5秒）を、偽の時計で測る。ばらつき込みで、基準の ±20% に収まる。
+func TestGetJSON_待ちは基準の20パーセントの範囲(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var times []time.Time
+		c := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			times = append(times, time.Now())
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody, Header: http.Header{}}, nil
+		})}
+
+		require.Error(t, newFetcher(c).getJSON(t.Context(), "http://upstream.invalid/", &struct{}{}))
+
+		require.Len(t, times, domain.UpstreamMaxAttempts)
+		for i, base := range []time.Duration{domain.UpstreamFirstBackoff, domain.UpstreamSecondBackoff} {
+			gap := times[i+1].Sub(times[i])
+			assert.GreaterOrEqual(t, gap, base*8/10, "待ち %d の下限", i+1)
+			assert.LessOrEqual(t, gap, base*12/10, "待ち %d の上限", i+1)
+		}
+	})
 }

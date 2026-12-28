@@ -31,9 +31,6 @@ import (
 	"github.com/kazumadev619-dev/fishing-api/pkg/jwtutil"
 )
 
-// scoreTimeout は /api/scores 1件に掛ける期限。ほかのルートと同じ、利用者の1要求ぶんの10秒（ADR-014 の5節）。超えたら 504 にする。
-const scoreTimeout = domain.UpstreamRequestTimeout
-
 // jwtManagerAdapter は *jwtutil.Manager を auth.JWTManager インターフェースに適合させる
 type jwtManagerAdapter struct{ m *jwtutil.Manager }
 
@@ -92,7 +89,7 @@ func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) (
 	authUC := auth.NewAuthUsecase(userRepo, tokenRepo, emailClient, &jwtManagerAdapter{m: jwtManager}, cfg.Server.AppBaseURL)
 	weatherUC := weather.NewWeatherUsecase(weatherClient, cacheClient)
 	tideUC := tide.NewTideUsecase(tideClient, cacheClient)
-	scoreUC := score.NewScoreUsecase(weatherUC, tideUC, cacheClient, scoreTimeout)
+	scoreUC := score.NewScoreUsecase(weatherUC, tideUC, cacheClient, domain.UpstreamRequestTimeout)
 	locationUC := location.NewLocationUsecase(mapsClient, cacheClient)
 	portUC := port.NewPortUsecase(portRepo)
 	favoriteUC := favorite.NewFavoriteUsecase(favoriteRepo)

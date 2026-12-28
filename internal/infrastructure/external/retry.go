@@ -26,8 +26,8 @@ const (
 	maxResponseBody = 2 << 20
 )
 
-// やり直すのは 5xx（501・505 を除く）だけ。429 は、絞られている上流を叩き直すと呼び出しが増えるだけ（Next #317）。
-// 408 などの 4xx も、ADR-014 の5節でやり直さない。
+// やり直すのは 500・502・503・504 だけ。501・505 などは、やり直しても結果が変わらないので対象にしない（前からの扱い）。
+// 429 は、絞られている上流を叩き直すと呼び出しが増えるだけ（Next #317）。408 などの 4xx も、ADR-014 の5節でやり直さない。
 var retryableStatuses = []int{
 	http.StatusInternalServerError,
 	http.StatusBadGateway,
@@ -56,9 +56,9 @@ func (f *fetcher) getJSON(ctx context.Context, rawURL string, out any) error {
 	for attempt := 0; attempt < domain.UpstreamMaxAttempts; attempt++ {
 		if attempt > 0 {
 			delay := withJitter(f.delays[attempt-1])
-			// 残り時間より長く待つなら、待たずに時間切れにする。
+			// 残り時間より長く待つなら、待たずに時間切れにする（ctx の期限はまだ来ていないので、直前の失敗を原因に残す）。
 			if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= delay {
-				return deadlineError(ctx)
+				return timeoutError(fmt.Errorf("not enough time left to retry: %w", lastErr))
 			}
 			slog.WarnContext(ctx, "retrying upstream request", "attempt", attempt, "maxAttempts", domain.UpstreamMaxAttempts, "delay", delay, "kind", lastErr.Kind, "status", lastErr.StatusCode)
 			select {
@@ -96,13 +96,13 @@ func withJitter(d time.Duration) time.Duration {
 // ctxError は ctx が終わった理由をエラーにする。全体の期限切れは時間切れ（504）、取り消しは上流の失敗にしない。
 func ctxError(ctx context.Context) error {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return deadlineError(ctx)
+		return timeoutError(fmt.Errorf("request deadline exceeded: %w", ctx.Err()))
 	}
 	return fmt.Errorf("upstream request canceled: %w", ctx.Err())
 }
 
-func deadlineError(ctx context.Context) error {
-	return &domain.UpstreamError{Kind: domain.UpstreamTimeout, Retryable: true, Err: fmt.Errorf("request deadline exceeded: %w", context.Cause(ctx))}
+func timeoutError(cause error) error {
+	return &domain.UpstreamError{Kind: domain.UpstreamTimeout, Retryable: true, Err: cause}
 }
 
 // attempt は1回分の GET。1回ごとに期限を掛ける（全体に掛けると、遅い1回で残りのリトライが無くなる）。
@@ -145,7 +145,7 @@ func (f *fetcher) attempt(ctx context.Context, rawURL string) ([]byte, error) {
 	}
 }
 
-// classifyStatus は Next の createApiError と同じ分け方。200 番台は nil。
+// classifyStatus は Next の createApiError と同じ分け方。200 番台は nil。やり直すかどうかは Next と違い、408 を対象にしない（retryableStatuses）。
 // 本文の先頭は原因を追えるよう Err に残す（ログにだけ出る。応答には出ない）。
 func classifyStatus(status int, body []byte, u *url.URL) error {
 	if status >= 200 && status < 300 {
