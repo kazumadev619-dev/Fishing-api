@@ -190,3 +190,13 @@ func TestLocationId_already_favoritedだけに出る(t *testing.T) {
 		}
 	}
 }
+
+func TestZeroValue_入れ忘れは500のInternalになる(t *testing.T) {
+	var k Kind
+	w := write(t, New(ctx, k))
+	assert.Equal(t, 500, w.Code)
+	assert.EqualValues(t, want[Internal].status, decode(t, w)["status"])
+	w = write(t, &Problem{})
+	assert.Equal(t, 500, w.Code)
+	assert.Equal(t, want[Internal].title, decode(t, w)["title"])
+}

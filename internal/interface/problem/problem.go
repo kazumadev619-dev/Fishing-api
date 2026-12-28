@@ -33,7 +33,8 @@ const (
 type Kind int
 
 const (
-	BadRequest Kind = iota
+	Internal Kind = iota // 0 の値。種類の入れ忘れが 400 ではなく、③ の 500 になる
+	BadRequest
 	FavoritesLimit
 	NotFound
 	MethodNotAllowed
@@ -47,7 +48,6 @@ const (
 	UpstreamRejected
 	UpstreamInvalidShape
 	InternalTokenMismatch
-	Internal
 	// 以下は専用の欄が要るので、Validation・AlreadyFavorited からだけ作る。
 	validation
 	alreadyFavorited
