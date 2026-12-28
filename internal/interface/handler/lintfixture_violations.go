@@ -18,6 +18,8 @@ func lintFixtureViolations(c *gin.Context, w http.ResponseWriter) {
 	c.String(http.StatusBadRequest, "x")                  // want
 	c.Status(http.StatusBadRequest)                       // want
 	http.Error(w, "x", http.StatusBadRequest)             // want
+	http.NotFound(w, nil)                                 // want
+	c.Negotiate(http.StatusBadRequest, gin.Negotiate{})   // want
 	w.WriteHeader(http.StatusBadRequest)                  // want
 	c.Writer.WriteHeader(http.StatusBadRequest)           // want
 	_ = openapi.ErrorResponse{}                           // want
