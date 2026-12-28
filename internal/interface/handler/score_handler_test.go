@@ -208,7 +208,6 @@ func TestScoreHandler_Get_Errors(t *testing.T) {
 	}
 }
 
-// 上流が応じないとき、期限（ctx）が上流まで渡り、504 になる。ハンドラから usecase、上流の代わりまで通す。
 type hangingWeather struct{ sawDeadline atomic.Bool }
 
 func (h *hangingWeather) GetCurrent(ctx context.Context, _, _ float64, _ string) (*entity.WeatherData, bool, error) {
@@ -230,6 +229,7 @@ type noCache struct{}
 func (noCache) Get(context.Context, string) ([]byte, error)              { return nil, nil }
 func (noCache) Set(context.Context, string, []byte, time.Duration) error { return nil }
 
+// 要求の期限が切れると、待つ側が 504 を返す。計算には別に10秒の期限が掛かる。ハンドラから usecase、上流の代わりまで通す。
 func TestScoreHandler_Get_DeadlineExceededReturns504(t *testing.T) {
 	hw := &hangingWeather{}
 	uc := score.NewScoreUsecase(hw, hangingTide{}, noCache{})

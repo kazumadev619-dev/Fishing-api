@@ -394,6 +394,32 @@ func (f *deadlineTide) GetTideData(ctx context.Context, _, _, _, _ string) (*ent
 	return nil, false, ctx.Err()
 }
 
+// slowCache は読み取りに4秒かかるキャッシュ。
+type slowCache struct{ Cache }
+
+func (c slowCache) Get(ctx context.Context, k string) ([]byte, error) {
+	time.Sleep(4 * time.Second)
+	return c.Cache.Get(ctx, k)
+}
+
+// 待つ側の10秒は、キャッシュの読み取りから数える。計算に掛け直す10秒（14秒目まで）を待たない。
+func TestGetScore_待つ側は要求の開始から10秒で時間切れを返す(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := NewScoreUsecase(&deadlineWeather{}, &deadlineTide{}, slowCache{newMemCache()})
+		start := time.Now()
+
+		_, err := u.GetScore(t.Context(), today)
+		elapsed := time.Since(start)
+		time.Sleep(domain.UpstreamRequestTimeout) // 続く計算が、自分の期限で終わるまで
+		synctest.Wait()
+
+		var ue *domain.UpstreamError
+		require.ErrorAs(t, err, &ue)
+		assert.Equal(t, domain.UpstreamTimeout, ue.Kind)
+		assert.Equal(t, 10*time.Second, elapsed)
+	})
+}
+
 // 利用者が取り消した要求は、時間切れ（504）にしない。
 func TestGetScore_取り消しは時間切れにならない(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
