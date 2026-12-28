@@ -204,8 +204,9 @@ func TestWrite_RetryAfter(t *testing.T) {
 		wait time.Duration
 		want string
 	}{
-		{"429 は秒に切り上げる", RateLimited, 1500 * time.Millisecond, "2"},
+		{"429 は秒に切り上げる", RateLimited, 1100 * time.Millisecond, "2"},
 		{"時間が無ければ付かない", DBUnavailable, 0, ""},
+		{"負の時間なら付かない", DBUnavailable, -time.Second, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

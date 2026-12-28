@@ -279,6 +279,7 @@ components:
           items:
             type: object
             required: [parameter, detail]
+            additionalProperties: false
             properties: { parameter: { type: string }, detail: { type: string } }
         locationId: { type: string, format: uuid, description: type が /problems/already-favorited のときだけ }
     ErrorResponse:
