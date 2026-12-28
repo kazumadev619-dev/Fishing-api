@@ -262,6 +262,24 @@ components:
         port_code: { type: string }
         latitude: { type: number, format: double, nullable: true }
         longitude: { type: number, format: double, nullable: true }
+    Problem:
+      description: エラーの応答（RFC 9457）。決まりは FishingConditionsApp の ADR-014。まだどの応答からも参照していない
+      type: object
+      required: [type, title, status, instance]
+      properties:
+        type: { type: string, description: "画面が個別に扱う失敗は /problems/...、ほかは about:blank" }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string, description: 補足。固定の文だけを入れる }
+        instance: { type: string, description: "/errors/ に trace_id を続けた値" }
+        errors:
+          description: type が /problems/validation のときだけ。項目ごとの誤り
+          type: array
+          items:
+            type: object
+            required: [parameter, detail]
+            properties: { parameter: { type: string }, detail: { type: string } }
+        locationId: { type: string, format: uuid, description: type が /problems/already-favorited のときだけ }
     ErrorResponse:
       type: object
       required: [error]
