@@ -3,7 +3,7 @@ package weather
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -114,9 +114,9 @@ func TestGetForecast_CacheMissThenHit(t *testing.T) {
 	api.AssertExpectations(t)
 }
 
-// 不正な値（風速・気圧）で弾かれた応答や上流の失敗は、キャッシュに書かない（Next #414）。
-func TestWeather_UpstreamError_NotCached(t *testing.T) {
-	invalid := domain.NewInvalidUpstreamResponse("OpenWeatherMap returned an invalid wind.speed")
+// 形が違って弾かれた応答（欠けた風速・気圧など）は、キャッシュに書かない（Next #414）。
+func TestWeather_InvalidShape_NotCached(t *testing.T) {
+	invalid := fmt.Errorf("%w: missing wind.speed", domain.ErrUpstreamInvalidShape)
 	tests := []struct {
 		name string
 		call func(u *WeatherUsecase, api *MockWeatherAPI) error
@@ -139,8 +139,7 @@ func TestWeather_UpstreamError_NotCached(t *testing.T) {
 
 			err := tt.call(NewWeatherUsecase(api, cache), api)
 
-			var ue *domain.UpstreamError
-			require.True(t, errors.As(err, &ue))
+			require.ErrorIs(t, err, domain.ErrUpstreamInvalidShape)
 			cache.AssertNotCalled(t, "Set", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			api.AssertExpectations(t)
 			cache.AssertExpectations(t)

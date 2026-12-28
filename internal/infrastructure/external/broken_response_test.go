@@ -54,10 +54,22 @@ func TestWeatherClient_JSONとして読めない応答は502(t *testing.T) {
 			require.ErrorAs(t, err, &ue)
 			assert.Equal(t, domain.UpstreamServerError, ue.Kind)
 			assert.Equal(t, 502, ue.StatusCode)
+			assert.True(t, ue.Retryable)
 			assert.NotErrorIs(t, err, domain.ErrUpstreamInvalidShape)
 			assert.Equal(t, int32(1), calls.Load())
 		})
 	}
+}
+
+// エラーはログに出るので、直すのに要る項目の名前は入れ、応答の本文のほかの文字列は入れない。
+func TestWeatherClient_型違いのエラーは項目の名前だけを出す(t *testing.T) {
+	srv, _ := countingServer(t, []byte(`{"name":"body-text","wind":{"speed":"speed-text"}}`))
+
+	_, err := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client()).FetchCurrent(t.Context(), 35, 139, "metric")
+
+	assert.ErrorContains(t, err, "wind.speed")
+	assert.NotContains(t, err.Error(), "body-text")
+	assert.NotContains(t, err.Error(), "speed-text")
 }
 
 // JSON だが型が違う応答は、待っても直らないので 500 の側。型を分ける所は共通なので、潮汐と地図も同じ。
@@ -219,9 +231,19 @@ func TestWeatherClient_任意の項目が無くても成功(t *testing.T) {
 			t.Run(strings.Join(path, ".")+" が"+mode, func(t *testing.T) {
 				srv, _ := countingServer(t, owmCurrentWith(t, func(m map[string]any) { breakField(m, path, mode == "無い") }))
 
-				_, err := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client()).FetchCurrent(t.Context(), 35, 139, "metric")
+				w, err := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client()).FetchCurrent(t.Context(), 35, 139, "metric")
 
 				require.NoError(t, err)
+				switch strings.Join(path, ".") {
+				case "main.temp_min":
+					assert.Equal(t, w.Temperature, w.TempMin)
+				case "main.temp_max":
+					assert.Equal(t, w.Temperature, w.TempMax)
+				case "wind.deg":
+					assert.Zero(t, w.WindDeg)
+				case "visibility":
+					assert.Zero(t, w.Visibility)
+				}
 			})
 		}
 	}
@@ -235,7 +257,7 @@ func TestWeatherClient_FetchForecast_形(t *testing.T) {
 		assert.Equal(t, int32(1), calls.Load())
 		return raw, err
 	}
-	for _, body := range []string{`null`, `{}`, `[]`, `"x"`, `{"list":null}`, `{"list":{}}`, `{"list":"a"}`} {
+	for _, body := range []string{`null`, `{}`, `[]`, `"x"`, `{"list":null}`, `{"list":{}}`, `{"list":"a"}`, `{"list":[1],"list":{}}`} {
 		t.Run(body, func(t *testing.T) {
 			raw, err := fetch(t, body)
 

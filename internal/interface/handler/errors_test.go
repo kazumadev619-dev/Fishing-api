@@ -94,7 +94,7 @@ func TestRespondClassifiedError_ExtraFields(t *testing.T) {
 	assert.Equal(t, "SERVER_ERROR", body["code"])
 }
 
-// 上流の JSON の形が違うときは、4つのルートとも分類できない失敗の 500 にする（ADR-014 の4節）。
+// 上流の JSON の形が違うときは、4つのルート（天気は現在と予報）とも分類できない失敗の 500 にする（ADR-014 の4節）。
 // 内部の文は応答に出さず、ERROR のログを1行だけ残す。
 func TestRoutes_上流の応答の形が違うと500(t *testing.T) {
 	invalid := fmt.Errorf("fetching: %w: missing internal-detail", domain.ErrUpstreamInvalidShape)
@@ -107,6 +107,13 @@ func TestRoutes_上流の応答の形が違うと500(t *testing.T) {
 			m := &MockWeatherUsecase{}
 			m.On("GetCurrent", mock.Anything, 35.0, 139.0, "metric").Return(nil, false, invalid)
 			w := serveWeather(m, "/api/weather?lat=35&lon=139")
+			m.AssertExpectations(t)
+			return w
+		}, `{"success":false,"error":"天気データの取得中にエラーが発生しました","code":"INTERNAL_ERROR"}`},
+		{"予報", func(t *testing.T) *httptest.ResponseRecorder {
+			m := &MockWeatherUsecase{}
+			m.On("GetForecast", mock.Anything, 35.0, 139.0, "metric").Return(nil, false, invalid)
+			w := serveWeather(m, "/api/weather?lat=35&lon=139&type=forecast")
 			m.AssertExpectations(t)
 			return w
 		}, `{"success":false,"error":"天気データの取得中にエラーが発生しました","code":"INTERNAL_ERROR"}`},

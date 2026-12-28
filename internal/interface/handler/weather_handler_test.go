@@ -120,7 +120,7 @@ func TestWeatherHandler_Forecast(t *testing.T) {
 }
 
 func TestWeatherHandler_Errors(t *testing.T) {
-	invalid := domain.NewInvalidUpstreamResponse("OpenWeatherMap returned an invalid wind.speed")
+	invalid := domain.NewInvalidUpstreamResponse("unexpected end of JSON input")
 	tests := []struct {
 		name       string
 		url        string
@@ -148,7 +148,7 @@ func TestWeatherHandler_Errors(t *testing.T) {
 			"units が不正", "/api/weather?lat=35&lon=139&units=kelvin", nil, 400,
 			`{"error":"unitsは \"standard\", \"metric\", または \"imperial\" である必要があります","code":"INVALID_PARAMS","status":400}`,
 		},
-		{"風速・気圧が不正なら 502", "/api/weather?lat=35&lon=139", func(m *MockWeatherUsecase) {
+		{"JSON として読めない応答なら 502", "/api/weather?lat=35&lon=139", func(m *MockWeatherUsecase) {
 			m.On("GetCurrent", mock.Anything, 35.0, 139.0, "metric").Return(nil, false, invalid)
 		}, 502, `{"success":false,"error":"サーバーで問題が発生しました。サポートに連絡してください。","code":"SERVER_ERROR","retryable":true}`},
 		{"予報のタイムアウトは 504", "/api/weather?lat=35&lon=139&type=forecast", func(m *MockWeatherUsecase) {
