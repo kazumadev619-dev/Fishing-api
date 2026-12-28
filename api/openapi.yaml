@@ -266,6 +266,7 @@ components:
       description: エラーの応答（RFC 9457）。決まりは FishingConditionsApp の ADR-014。まだどの応答からも参照していない
       type: object
       required: [type, title, status, instance]
+      additionalProperties: false
       properties:
         type: { type: string, description: "画面が個別に扱う失敗は /problems/...、ほかは about:blank" }
         title: { type: string }

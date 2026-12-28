@@ -17,7 +17,7 @@ linters:
     - noctx           # context なし HTTP リクエスト検出
     - bodyclose       # response body の close 漏れ検出
     - nilerr          # nil エラー返却の検出
-    - exhaustive      # switch 文の網羅性チェック
+    - exhaustive      # switch 文と map リテラルの網羅性チェック
     - wrapcheck       # エラーラップ漏れ検出（外部パッケージ呼び出し時）
     # --- 規約を機械的に強制するもの ---
     - depguard        # 層の import 方向（settings の depguard）
@@ -34,6 +34,7 @@ linters:
 
   settings:
     exhaustive:
+      check: [switch, mapliteral]
       default-signifies-exhaustive: true
     depguard:
       rules:
