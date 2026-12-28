@@ -9,12 +9,12 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/kazumadev619-dev/fishing-api/config"
+	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 	"github.com/kazumadev619-dev/fishing-api/internal/infrastructure/cache"
 	infradb "github.com/kazumadev619-dev/fishing-api/internal/infrastructure/db"
 	"github.com/kazumadev619-dev/fishing-api/internal/infrastructure/email"
@@ -31,8 +31,8 @@ import (
 	"github.com/kazumadev619-dev/fishing-api/pkg/jwtutil"
 )
 
-// scoreTimeout は /api/scores 1件に掛ける期限。上流の1回 10 秒・リトライ 3 回（外部クライアント）より長く、超えたら 504 にする。
-const scoreTimeout = 45 * time.Second
+// scoreTimeout は /api/scores 1件に掛ける期限。ほかのルートと同じ、利用者の1要求ぶんの10秒（ADR-014 の5節）。超えたら 504 にする。
+const scoreTimeout = domain.UpstreamRequestTimeout
 
 // jwtManagerAdapter は *jwtutil.Manager を auth.JWTManager インターフェースに適合させる
 type jwtManagerAdapter struct{ m *jwtutil.Manager }

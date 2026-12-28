@@ -357,3 +357,37 @@ func TestAsTimeout(t *testing.T) {
 	wrapped := &domain.UpstreamError{Kind: domain.UpstreamNetworkError, Err: context.DeadlineExceeded}
 	assert.Same(t, wrapped, asTimeout(wrapped))
 }
+
+// 天気と潮汐を並べて取るとき、2つは同じ期限を分け合う。超えたら 504 にする時間切れになる。
+func TestGetScore_並列の取得が同じ期限を分け合う(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w, td := &deadlineWeather{}, &deadlineTide{}
+		u := NewScoreUsecase(w, td, newMemCache(), domain.UpstreamRequestTimeout)
+		start := time.Now()
+
+		_, err := u.GetScore(t.Context(), today)
+		synctest.Wait() // 取得の goroutine が終わるまで待つ
+
+		var ue *domain.UpstreamError
+		require.ErrorAs(t, err, &ue)
+		assert.Equal(t, domain.UpstreamTimeout, ue.Kind)
+		assert.Equal(t, start.Add(domain.UpstreamRequestTimeout), w.deadline)
+		assert.Equal(t, w.deadline, td.deadline, "同じ ctx の期限")
+	})
+}
+
+type deadlineWeather struct{ deadline time.Time }
+
+func (f *deadlineWeather) GetCurrent(ctx context.Context, _, _ float64, _ string) (*entity.WeatherData, bool, error) {
+	f.deadline, _ = ctx.Deadline()
+	<-ctx.Done()
+	return nil, false, ctx.Err()
+}
+
+type deadlineTide struct{ deadline time.Time }
+
+func (f *deadlineTide) GetTideData(ctx context.Context, _, _, _, _ string) (*entity.TideData, bool, error) {
+	f.deadline, _ = ctx.Deadline()
+	<-ctx.Done()
+	return nil, false, ctx.Err()
+}

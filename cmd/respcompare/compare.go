@@ -19,7 +19,7 @@ import (
 
 const (
 	maxParallel    = 8
-	requestTimeout = 60 * time.Second // scores は上流を待つので、Go 側の期限（45 秒）より長くする
+	requestTimeout = 60 * time.Second // scores は上流を待つので、Go 側の期限（10 秒）より長くする
 	maxBodyBytes   = 4 << 20
 	tokenHeader    = "X-Internal-Token"
 )

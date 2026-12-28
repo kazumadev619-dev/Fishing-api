@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,13 +65,13 @@ func TestUpstreamTracingNeverRecordsAPIKey(t *testing.T) {
 	calls := map[string]func(base string, hc *http.Client) error{
 		"openweathermap": func(base string, hc *http.Client) error {
 			c := newWeatherClientWithHTTPClient(sentinel, base, hc)
-			c.fetch.backoff = time.Millisecond
+			c.fetch.delays = fastDelays
 			_, err := c.FetchForecast(context.Background(), 35, 139, "metric")
 			return err
 		},
 		"google maps": func(base string, hc *http.Client) error {
 			c := newMapsClientWithHTTPClient(sentinel, base, hc)
-			c.fetch.backoff = time.Millisecond
+			c.fetch.delays = fastDelays
 			_, err := c.SearchLocations(context.Background(), dummyTerm, 1)
 			return err
 		},

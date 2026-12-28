@@ -18,7 +18,7 @@ import (
 )
 
 // 上流のステータスごとに、エラーの種別・リトライの有無・呼ばれた回数を確かめる。
-// リトライの対象は 408・500・502・503・504（Next の RETRYABLE_STATUS_CODES）。429・501・505 は対象外。
+// やり直すのは 500・502・503・504。408・429・501・505 とほかの 4xx は対象外（ADR-014 の5節）。
 func TestGetJSON_StatusClassification(t *testing.T) {
 	tests := []struct {
 		status        int
@@ -26,11 +26,11 @@ func TestGetJSON_StatusClassification(t *testing.T) {
 		wantRetryable bool
 		wantCalls     int32
 	}{
-		{http.StatusRequestTimeout, domain.UpstreamClientError, true, 4},
-		{http.StatusInternalServerError, domain.UpstreamServerError, true, 4},
-		{http.StatusBadGateway, domain.UpstreamServerError, true, 4},
-		{http.StatusServiceUnavailable, domain.UpstreamServerError, true, 4},
-		{http.StatusGatewayTimeout, domain.UpstreamServerError, true, 4},
+		{http.StatusRequestTimeout, domain.UpstreamClientError, false, 1},
+		{http.StatusInternalServerError, domain.UpstreamServerError, true, 3},
+		{http.StatusBadGateway, domain.UpstreamServerError, true, 3},
+		{http.StatusServiceUnavailable, domain.UpstreamServerError, true, 3},
+		{http.StatusGatewayTimeout, domain.UpstreamServerError, true, 3},
 		{http.StatusTooManyRequests, domain.UpstreamRateLimited, false, 1},
 		{http.StatusNotImplemented, domain.UpstreamServerError, false, 1},
 		{http.StatusHTTPVersionNotSupported, domain.UpstreamServerError, false, 1},
@@ -93,7 +93,7 @@ func TestGetJSON_PerAttemptTimeout(t *testing.T) {
 	require.ErrorAs(t, err, &ue)
 	assert.Equal(t, domain.UpstreamTimeout, ue.Kind)
 	assert.True(t, ue.Retryable)
-	assert.Equal(t, int32(4), calls.Load())
+	assert.Equal(t, int32(3), calls.Load())
 }
 
 // 1回ごとの期限で、最初の試みが遅くても2回目で取れる（全体に1つの期限を掛けていた頃はここで失敗した）。
@@ -147,7 +147,9 @@ func TestGetJSON_CallerCanceled(t *testing.T) {
 }
 
 func TestGetJSON_InvalidJSONIsServerError(t *testing.T) {
+	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
 		_, _ = w.Write([]byte(`<html>`))
 	}))
 	defer srv.Close()
@@ -159,9 +161,11 @@ func TestGetJSON_InvalidJSONIsServerError(t *testing.T) {
 	assert.Equal(t, domain.UpstreamServerError, ue.Kind)
 }
 
+var fastDelays = [domain.UpstreamMaxAttempts - 1]time.Duration{time.Millisecond, time.Millisecond}
+
 // fastFetcher はテスト用に待ち時間を縮めた fetcher を返す。
 func fastFetcher(c *http.Client) *fetcher {
-	return &fetcher{client: c, attemptTimeout: 2 * time.Second, backoff: time.Millisecond, maxBody: maxResponseBody}
+	return &fetcher{client: c, attemptTimeout: 2 * time.Second, delays: fastDelays, maxBody: maxResponseBody}
 }
 
 // 2xx 以外の本文の先頭は、原因を追えるよう UpstreamError.Err に残す（ログ用。応答には出ない）。長い本文は切る。
@@ -262,7 +266,7 @@ func TestGetJSON_ErrorBodyOverLimit(t *testing.T) {
 	assert.Equal(t, domain.UpstreamServerError, ue.Kind)
 	assert.Equal(t, http.StatusServiceUnavailable, ue.StatusCode)
 	assert.True(t, ue.Retryable)
-	assert.Equal(t, int32(4), calls.Load())
+	assert.Equal(t, int32(3), calls.Load())
 	assert.Contains(t, err.Error(), "...")
 	assert.NotContains(t, err.Error(), sentinel[:4])
 }
@@ -283,7 +287,7 @@ func TestGetJSON_OverLimitClosesBody(t *testing.T) {
 	defer srv.Close()
 
 	f := newFetcher(srv.Client())
-	f.attemptTimeout, f.backoff, f.maxBody = 2*time.Second, time.Millisecond, 100
+	f.attemptTimeout, f.delays, f.maxBody = 2*time.Second, fastDelays, 100
 	err := f.getJSON(t.Context(), srv.URL, &struct{}{})
 
 	require.ErrorContains(t, err, "exceeds 100 bytes")

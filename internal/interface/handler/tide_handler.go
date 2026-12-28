@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 	"github.com/kazumadev619-dev/fishing-api/internal/domain/entity"
 	"github.com/kazumadev619-dev/fishing-api/internal/interface/openapi"
 )
@@ -98,6 +99,8 @@ func tideQuery(prefCode, portCode, date, tideRange string, now time.Time) (strin
 
 func (h *TideHandler) GetTide(ctx context.Context, req openapi.GetTideRequestObject) (openapi.GetTideResponseObject, error) {
 	reqCtx, path := requestContext(ctx)
+	reqCtx, cancel := context.WithTimeout(reqCtx, domain.UpstreamRequestTimeout) // 外部サービスを何回呼んでも、この10秒を分け合う
+	defer cancel()
 
 	var dateParam, rangeParam string
 	if req.Params.Date != nil {
