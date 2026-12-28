@@ -5,7 +5,9 @@ set -euo pipefail
 
 script="$(cd "$(dirname "$0")" && pwd)/check-pr-body.sh"
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+# bash 3.2 は set -u で止まっても、EXIT の trap を通ると 0 で終わる。最後まで届かなければ 1 にする
+finished=''
+trap 'rm -rf "$tmp"; [[ -n $finished ]] || exit 1' EXIT
 
 # コードを変えた PR を作る
 git -C "$tmp" init -q
@@ -30,7 +32,7 @@ check() { # 期待(0|1) テスト名 本文 [作成者] [head]
   shift 2
   run "$@" >/dev/null || got=$?
   if [[ $got != "$want" ]]; then
-    echo "NG $name（終了コード $got、期待 $want）" >&2
+    echo "NG ${name}（終了コード ${got}、期待 ${want}）" >&2
     failed=1
   fi
 }
@@ -47,7 +49,7 @@ check 1 'テンプレートのままなら落ちる' "$template"
 # テンプレートの見出しとスクリプトの見出しがずれると「見出しが無い」になる
 out=$(run "$template" || true)
 for heading in テスト項目 テストで保証していること 変異テストの結果; do
-  if [[ $out != *"「## $heading」の中身が無い"* ]]; then
+  if [[ $out != *"「## ${heading}」の中身が無い"* ]]; then
     echo "NG テンプレートのままの本文は中身が無いで落ちる: $heading" >&2
     failed=1
   fi
@@ -78,7 +80,9 @@ check 0 '表を書いた本文は通る' "$(body $'| a | b |\n|---|---|\n| 値 |
 check 0 '60,000字の日本語の本文は通る' "$(body "$(printf 'あ%.0s' {1..60000})" '- b' '- c')"
 check 0 'CRLFの本文は通る' "${all//$'\n'/$'\r\n'}"
 check 1 'CRLFの見本は落ちる' "${template//$'\n'/$'\r\n'}"
+# shellcheck disable=SC2016
 check 0 'インラインコードのコメント記号は本文を消さない' "$(body '`<!--` を取り除く' '- b' '- c')"
+# shellcheck disable=SC2016
 check 0 '行頭の3連バッククォートのインラインコードはコードブロックにしない' "$(body '```a``` を直す' '- b' '- c')"
 check 0 '閉じたコメントの後ろは数える' "$(body '<!-- x --> a' '- b' '- c')"
 
@@ -130,4 +134,5 @@ for author in renovate 'github-actions[bot]' 'renovate[bot]x' ''; do
   check 1 "依存更新のbotでない作成者は検査する: $author" '' "$author"
 done
 
+finished=1
 exit $failed
