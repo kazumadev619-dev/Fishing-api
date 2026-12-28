@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 	"github.com/kazumadev619-dev/fishing-api/internal/domain/entity"
 	"github.com/kazumadev619-dev/fishing-api/internal/interface/openapi"
 	"github.com/kazumadev619-dev/fishing-api/pkg/validator"
@@ -43,6 +44,8 @@ func weatherBadRequest(msg string) openapi.GetWeather400JSONResponse {
 
 func (h *WeatherHandler) GetWeather(ctx context.Context, req openapi.GetWeatherRequestObject) (openapi.GetWeatherResponseObject, error) {
 	reqCtx, path := requestContext(ctx)
+	reqCtx, cancel := context.WithTimeout(reqCtx, domain.UpstreamRequestTimeout) // 外部サービスを何回呼んでも、この10秒を分け合う
+	defer cancel()
 
 	if err := validator.ValidateCoordinates(req.Params.Lat, req.Params.Lon); err != nil {
 		return weatherBadRequest(err.Error()), nil

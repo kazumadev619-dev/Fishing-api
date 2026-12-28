@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"slices"
@@ -15,12 +16,9 @@ import (
 	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 )
 
-// Next の src/lib/api/client.ts と同じ決まり：1回 10 秒、リトライ 3 回（計 4 回）、待ちは 100・200・400ms。
+// 1回の時間・回数・待ちは domain/upstream.go（ADR-014 の5節）。
 const (
-	maxRetries     = 3
-	attemptTimeout = 10 * time.Second
-	baseBackoff    = 100 * time.Millisecond
-	maxErrorBody   = 512 // ログに残す上流のエラー本文の長さ（バイト）
+	maxErrorBody = 512 // ログに残す上流のエラー本文の長さ（バイト）
 
 	// 上流の応答本文の上限（展開後のバイト数）。3つの上流で共通。
 	// 一番大きいのは潮汐の month。testdata/tide736_week.json（7日分で 51,114 バイト）から約 212 KB と見積もり、約10倍にした。
@@ -28,9 +26,9 @@ const (
 	maxResponseBody = 2 << 20
 )
 
-// 429 は入れない。絞られている上流を叩き直すと呼び出しが増えるだけ（Next #317）。
+// やり直すのは 500・502・503・504 だけ。501・505 などは、やり直しても結果が変わらないので対象にしない（前からの扱い）。
+// 429 は、絞られている上流を叩き直すと呼び出しが増えるだけ（Next #317）。408 などの 4xx も、ADR-014 の5節でやり直さない。
 var retryableStatuses = []int{
-	http.StatusRequestTimeout,
 	http.StatusInternalServerError,
 	http.StatusBadGateway,
 	http.StatusServiceUnavailable,
@@ -41,32 +39,36 @@ var retryableStatuses = []int{
 type fetcher struct {
 	client         *http.Client
 	attemptTimeout time.Duration
-	backoff        time.Duration
+	delays         [domain.UpstreamMaxAttempts - 1]time.Duration // 1回目と2回目の前の待ち（ばらつきを足す前）
 	maxBody        int64
 }
 
 func newFetcher(c *http.Client) *fetcher {
 	traced := *c
 	traced.Transport = tracedTransport(c.Transport)
-	return &fetcher{client: &traced, attemptTimeout: attemptTimeout, backoff: baseBackoff, maxBody: maxResponseBody}
+	return &fetcher{client: &traced, attemptTimeout: domain.UpstreamAttemptTimeout, delays: [...]time.Duration{domain.UpstreamFirstBackoff, domain.UpstreamSecondBackoff}, maxBody: maxResponseBody}
 }
 
 // getJSON は rawURL を GET し、本文を out に読む。
 // rawURL には API キーと検索語が入りうるので、エラーにもログにも URL を含めない。
 func (f *fetcher) getJSON(ctx context.Context, rawURL string, out any) error {
 	var lastErr *domain.UpstreamError
-	for attempt := 0; attempt <= maxRetries; attempt++ {
+	for attempt := 0; attempt < domain.UpstreamMaxAttempts; attempt++ {
+		if ctx.Err() != nil {
+			return ctxError(ctx)
+		}
 		if attempt > 0 {
-			delay := f.backoff << (attempt - 1)
-			slog.WarnContext(ctx, "retrying upstream request", "attempt", attempt, "maxRetries", maxRetries, "delay", delay, "kind", lastErr.Kind, "status", lastErr.StatusCode)
+			delay := withJitter(f.delays[attempt-1])
+			// 残り時間より長く待つなら、待たずに時間切れにする（ctx の期限はまだ来ていないので、直前の失敗を原因に残す）。
+			if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= delay {
+				return timeoutError(fmt.Errorf("not enough time left to retry: %w", lastErr))
+			}
+			slog.WarnContext(ctx, "retrying upstream request", "attempt", attempt, "maxAttempts", domain.UpstreamMaxAttempts, "delay", delay, "kind", lastErr.Kind, "status", lastErr.StatusCode)
 			select {
 			case <-time.After(delay):
 			case <-ctx.Done():
-				return fmt.Errorf("upstream request canceled during backoff: %w", ctx.Err())
+				return ctxError(ctx)
 			}
-		}
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("upstream request canceled: %w", err)
 		}
 
 		body, err := f.attempt(ctx, rawURL)
@@ -84,6 +86,23 @@ func (f *fetcher) getJSON(ctx context.Context, rawURL string, out any) error {
 		}
 	}
 	return lastErr
+}
+
+// withJitter は d に ±20% のばらつきを足す。
+func withJitter(d time.Duration) time.Duration {
+	return d + time.Duration((rand.Float64()*2-1)*domain.UpstreamJitter*float64(d)) //nolint:gosec // 待ち時間のばらつきで、暗号の乱数は要らない
+}
+
+// ctxError は ctx が終わった理由をエラーにする。全体の期限切れは時間切れ（504）、取り消しは上流の失敗にしない。
+func ctxError(ctx context.Context) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return timeoutError(fmt.Errorf("request deadline exceeded: %w", ctx.Err()))
+	}
+	return fmt.Errorf("upstream request canceled: %w", ctx.Err())
+}
+
+func timeoutError(cause error) error {
+	return &domain.UpstreamError{Kind: domain.UpstreamTimeout, Retryable: true, Err: cause}
 }
 
 // attempt は1回分の GET。1回ごとに期限を掛ける（全体に掛けると、遅い1回で残りのリトライが無くなる）。
@@ -115,18 +134,15 @@ func (f *fetcher) attempt(ctx context.Context, rawURL string) ([]byte, error) {
 	}
 	switch {
 	case ctx.Err() != nil:
-		return nil, fmt.Errorf("upstream request canceled: %w", ctx.Err())
+		return nil, ctxError(ctx)
 	case errors.Is(actx.Err(), context.DeadlineExceeded):
-		return nil, &domain.UpstreamError{
-			Kind: domain.UpstreamTimeout, Retryable: true,
-			Err: fmt.Errorf("request timeout after %s", f.attemptTimeout),
-		}
+		return nil, timeoutError(fmt.Errorf("request timeout after %s", f.attemptTimeout))
 	default:
 		return nil, &domain.UpstreamError{Kind: domain.UpstreamNetworkError, Retryable: true, Err: redactError(stripURL(err), req.URL)}
 	}
 }
 
-// classifyStatus は Next の createApiError と同じ分け方。200 番台は nil。
+// classifyStatus は Next の createApiError と同じ分け方。200 番台は nil。やり直すかどうかは Next と違い、408 を対象にしない（retryableStatuses）。
 // 本文の先頭は原因を追えるよう Err に残す（ログにだけ出る。応答には出ない）。
 func classifyStatus(status int, body []byte, u *url.URL) error {
 	if status >= 200 && status < 300 {

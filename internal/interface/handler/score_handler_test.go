@@ -31,13 +31,17 @@ func (m *MockScoreUsecase) GetScore(ctx context.Context, q score.Query) (*score.
 }
 
 func serveScores(uc ScoreFetcher, url string) *httptest.ResponseRecorder {
+	return serveScoresContext(context.Background(), uc, url)
+}
+
+func serveScoresContext(ctx context.Context, uc ScoreFetcher, url string) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	sh := NewScoreHandler(uc)
 	sh.now = testNow
 	r := gin.New()
 	RegisterOpenAPI(r, nil, nil, sh, nil, nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, url, nil))
+	r.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, url, nil))
 	return w
 }
 
@@ -204,7 +208,6 @@ func TestScoreHandler_Get_Errors(t *testing.T) {
 	}
 }
 
-// 上流が応じないとき、期限（ctx）が上流まで渡り、504 になる。ハンドラから usecase、上流の代わりまで通す。
 type hangingWeather struct{ sawDeadline atomic.Bool }
 
 func (h *hangingWeather) GetCurrent(ctx context.Context, _, _ float64, _ string) (*entity.WeatherData, bool, error) {
@@ -226,11 +229,14 @@ type noCache struct{}
 func (noCache) Get(context.Context, string) ([]byte, error)              { return nil, nil }
 func (noCache) Set(context.Context, string, []byte, time.Duration) error { return nil }
 
+// 要求の期限が切れると、待つ側が 504 を返す。計算には別に10秒の期限が掛かる。ハンドラから usecase、上流の代わりまで通す。
 func TestScoreHandler_Get_DeadlineExceededReturns504(t *testing.T) {
 	hw := &hangingWeather{}
-	uc := score.NewScoreUsecase(hw, hangingTide{}, noCache{}, 50*time.Millisecond)
+	uc := score.NewScoreUsecase(hw, hangingTide{}, noCache{})
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond) // 本来の10秒を待たないように、要求の側を短くする
+	defer cancel()
 
-	w := serveScores(uc, "/api/scores?lat=35&lon=139&prefectureCode=13&portCode=2&date=2026-11-27")
+	w := serveScoresContext(ctx, uc, "/api/scores?lat=35&lon=139&prefectureCode=13&portCode=2&date=2026-11-27")
 
 	require.Equal(t, http.StatusGatewayTimeout, w.Code, w.Body.String())
 	var body map[string]any

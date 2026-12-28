@@ -102,7 +102,9 @@ func (c *memCache) Set(_ context.Context, k string, v []byte, _ time.Duration) e
 }
 
 func newUC(w *fakeWeather, td *fakeTide, c Cache, timeout time.Duration) *ScoreUsecase {
-	return NewScoreUsecase(w, td, c, timeout)
+	u := NewScoreUsecase(w, td, c)
+	u.timeout = timeout // テストでは期限を差し替える
+	return u
 }
 
 var today = Query{Lat: 35.6762, Lon: 139.6503, PrefectureCode: "13", PortCode: "2", Date: "2026-11-27", Now: at(6, 30)}
@@ -356,4 +358,81 @@ func TestAsTimeout(t *testing.T) {
 	// 上流のエラーに期限切れが入っていても、分類済みならそのまま
 	wrapped := &domain.UpstreamError{Kind: domain.UpstreamNetworkError, Err: context.DeadlineExceeded}
 	assert.Same(t, wrapped, asTimeout(wrapped))
+}
+
+// 天気と潮汐を並べて取るとき、2つは同じ期限を分け合う。超えたら 504 にする時間切れになる。
+func TestGetScore_並列の取得が同じ期限を分け合う(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w, td := &deadlineWeather{}, &deadlineTide{}
+		u := NewScoreUsecase(w, td, newMemCache())
+		start := time.Now()
+
+		_, err := u.GetScore(t.Context(), today)
+		synctest.Wait() // 取得の goroutine が終わるまで待つ
+
+		var ue *domain.UpstreamError
+		require.ErrorAs(t, err, &ue)
+		assert.Equal(t, domain.UpstreamTimeout, ue.Kind)
+		assert.Equal(t, start.Add(domain.UpstreamRequestTimeout), w.deadline)
+		assert.Equal(t, w.deadline, td.deadline, "同じ ctx の期限")
+	})
+}
+
+type deadlineWeather struct{ deadline time.Time }
+
+func (f *deadlineWeather) GetCurrent(ctx context.Context, _, _ float64, _ string) (*entity.WeatherData, bool, error) {
+	f.deadline, _ = ctx.Deadline()
+	<-ctx.Done()
+	return nil, false, ctx.Err()
+}
+
+type deadlineTide struct{ deadline time.Time }
+
+func (f *deadlineTide) GetTideData(ctx context.Context, _, _, _, _ string) (*entity.TideData, bool, error) {
+	f.deadline, _ = ctx.Deadline()
+	<-ctx.Done()
+	return nil, false, ctx.Err()
+}
+
+// slowCache は読み取りに4秒かかるキャッシュ。
+type slowCache struct{ Cache }
+
+func (c slowCache) Get(ctx context.Context, k string) ([]byte, error) {
+	time.Sleep(4 * time.Second)
+	return c.Cache.Get(ctx, k)
+}
+
+// 待つ側の10秒は、キャッシュの読み取りから数える。計算に掛け直す10秒（14秒目まで）を待たない。
+func TestGetScore_待つ側は要求の開始から10秒で時間切れを返す(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := NewScoreUsecase(&deadlineWeather{}, &deadlineTide{}, slowCache{newMemCache()})
+		start := time.Now()
+
+		_, err := u.GetScore(t.Context(), today)
+		elapsed := time.Since(start)
+		time.Sleep(domain.UpstreamRequestTimeout) // 続く計算が、自分の期限で終わるまで
+		synctest.Wait()
+
+		var ue *domain.UpstreamError
+		require.ErrorAs(t, err, &ue)
+		assert.Equal(t, domain.UpstreamTimeout, ue.Kind)
+		assert.Equal(t, 10*time.Second, elapsed)
+	})
+}
+
+// 利用者が取り消した要求は、時間切れ（504）にしない。
+func TestGetScore_取り消しは時間切れにならない(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		u := NewScoreUsecase(&deadlineWeather{}, &deadlineTide{}, newMemCache())
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(time.Second, cancel)
+
+		_, err := u.GetScore(ctx, today)
+		time.Sleep(domain.UpstreamRequestTimeout) // 取り消しても続く計算が、自分の期限で終わるまで
+		synctest.Wait()
+
+		require.ErrorIs(t, err, context.Canceled)
+		var ue *domain.UpstreamError
+		assert.False(t, errors.As(err, &ue))
+	})
 }
