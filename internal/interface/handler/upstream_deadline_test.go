@@ -16,7 +16,8 @@ import (
 // 外部サービスを呼ぶルートは、1要求ぶんの期限（10秒）を掛けた ctx を使い方に渡す。
 func hasRequestDeadline(ctx context.Context) bool {
 	dl, ok := ctx.Deadline()
-	return ok && time.Until(dl) > domain.UpstreamRequestTimeout-time.Second && time.Until(dl) <= domain.UpstreamRequestTimeout
+	left := time.Until(dl)
+	return ok && left > domain.UpstreamRequestTimeout-time.Second && left <= domain.UpstreamRequestTimeout
 }
 
 func TestUpstreamRoutes_要求に10秒の期限を掛ける(t *testing.T) {

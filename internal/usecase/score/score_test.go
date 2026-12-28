@@ -102,7 +102,9 @@ func (c *memCache) Set(_ context.Context, k string, v []byte, _ time.Duration) e
 }
 
 func newUC(w *fakeWeather, td *fakeTide, c Cache, timeout time.Duration) *ScoreUsecase {
-	return NewScoreUsecase(w, td, c, timeout)
+	u := NewScoreUsecase(w, td, c)
+	u.timeout = timeout // テストでは期限を差し替える
+	return u
 }
 
 var today = Query{Lat: 35.6762, Lon: 139.6503, PrefectureCode: "13", PortCode: "2", Date: "2026-11-27", Now: at(6, 30)}
@@ -362,7 +364,7 @@ func TestAsTimeout(t *testing.T) {
 func TestGetScore_並列の取得が同じ期限を分け合う(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w, td := &deadlineWeather{}, &deadlineTide{}
-		u := NewScoreUsecase(w, td, newMemCache(), domain.UpstreamRequestTimeout)
+		u := NewScoreUsecase(w, td, newMemCache())
 		start := time.Now()
 
 		_, err := u.GetScore(t.Context(), today)
@@ -395,7 +397,7 @@ func (f *deadlineTide) GetTideData(ctx context.Context, _, _, _, _ string) (*ent
 // 利用者が取り消した要求は、時間切れ（504）にしない。
 func TestGetScore_取り消しは時間切れにならない(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		u := NewScoreUsecase(&deadlineWeather{}, &deadlineTide{}, newMemCache(), domain.UpstreamRequestTimeout)
+		u := NewScoreUsecase(&deadlineWeather{}, &deadlineTide{}, newMemCache())
 		ctx, cancel := context.WithCancel(t.Context())
 		time.AfterFunc(time.Second, cancel)
 

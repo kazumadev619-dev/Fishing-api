@@ -54,6 +54,9 @@ func newFetcher(c *http.Client) *fetcher {
 func (f *fetcher) getJSON(ctx context.Context, rawURL string, out any) error {
 	var lastErr *domain.UpstreamError
 	for attempt := 0; attempt < domain.UpstreamMaxAttempts; attempt++ {
+		if ctx.Err() != nil {
+			return ctxError(ctx)
+		}
 		if attempt > 0 {
 			delay := withJitter(f.delays[attempt-1])
 			// 残り時間より長く待つなら、待たずに時間切れにする（ctx の期限はまだ来ていないので、直前の失敗を原因に残す）。
@@ -66,9 +69,6 @@ func (f *fetcher) getJSON(ctx context.Context, rawURL string, out any) error {
 			case <-ctx.Done():
 				return ctxError(ctx)
 			}
-		}
-		if ctx.Err() != nil {
-			return ctxError(ctx)
 		}
 
 		body, err := f.attempt(ctx, rawURL)
@@ -136,10 +136,7 @@ func (f *fetcher) attempt(ctx context.Context, rawURL string) ([]byte, error) {
 	case ctx.Err() != nil:
 		return nil, ctxError(ctx)
 	case errors.Is(actx.Err(), context.DeadlineExceeded):
-		return nil, &domain.UpstreamError{
-			Kind: domain.UpstreamTimeout, Retryable: true,
-			Err: fmt.Errorf("request timeout after %s", f.attemptTimeout),
-		}
+		return nil, timeoutError(fmt.Errorf("request timeout after %s", f.attemptTimeout))
 	default:
 		return nil, &domain.UpstreamError{Kind: domain.UpstreamNetworkError, Retryable: true, Err: redactError(stripURL(err), req.URL)}
 	}

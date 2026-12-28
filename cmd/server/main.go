@@ -14,7 +14,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/kazumadev619-dev/fishing-api/config"
-	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 	"github.com/kazumadev619-dev/fishing-api/internal/infrastructure/cache"
 	infradb "github.com/kazumadev619-dev/fishing-api/internal/infrastructure/db"
 	"github.com/kazumadev619-dev/fishing-api/internal/infrastructure/email"
@@ -89,7 +88,7 @@ func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) (
 	authUC := auth.NewAuthUsecase(userRepo, tokenRepo, emailClient, &jwtManagerAdapter{m: jwtManager}, cfg.Server.AppBaseURL)
 	weatherUC := weather.NewWeatherUsecase(weatherClient, cacheClient)
 	tideUC := tide.NewTideUsecase(tideClient, cacheClient)
-	scoreUC := score.NewScoreUsecase(weatherUC, tideUC, cacheClient, domain.UpstreamRequestTimeout)
+	scoreUC := score.NewScoreUsecase(weatherUC, tideUC, cacheClient)
 	locationUC := location.NewLocationUsecase(mapsClient, cacheClient)
 	portUC := port.NewPortUsecase(portRepo)
 	favoriteUC := favorite.NewFavoriteUsecase(favoriteRepo)

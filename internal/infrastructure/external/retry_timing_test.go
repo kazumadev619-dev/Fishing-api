@@ -141,8 +141,7 @@ func TestClients_全体の期限切れは時間切れになる(t *testing.T) {
 	defer srv.Close()
 
 	w := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client())
-	td := NewTideClient()
-	td.baseURL, td.fetch = srv.URL, newFetcher(srv.Client())
+	td := newTideClientWithHTTPClient(srv.URL, srv.Client())
 	m := newMapsClientWithHTTPClient("k", srv.URL, srv.Client())
 	calls2 := map[string]func(context.Context) error{
 		"current":  func(c context.Context) error { _, err := w.FetchCurrent(c, 35, 139, "metric"); return err },
@@ -195,5 +194,41 @@ func TestGetJSON_待ちは基準の20パーセントの範囲(t *testing.T) {
 			assert.GreaterOrEqual(t, gap, base*8/10, "待ち %d の下限", i+1)
 			assert.LessOrEqual(t, gap, base*12/10, "待ち %d の上限", i+1)
 		}
+	})
+}
+
+// 途中の回で全体の期限が切れても、時間切れのエラーは1段だけ。
+func TestGetJSON_途中の回で全体の期限が切れても二重に包まない(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		})}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second) // 1回の期限（3秒）より先に来る
+		defer cancel()
+
+		err := newFetcher(c).getJSON(ctx, "http://upstream.invalid/", &struct{}{})
+
+		var ue *domain.UpstreamError
+		require.ErrorAs(t, err, &ue)
+		assert.Equal(t, domain.UpstreamTimeout, ue.Kind)
+		assert.False(t, errors.As(ue.Err, new(*domain.UpstreamError)), "二重: %v", err)
+	})
+}
+
+// 失敗の直後に取り消され、残り時間が待ち時間より短くても、時間切れ（504）にしない。
+func TestGetJSON_失敗の直後の取り消しは残り時間が短くても時間切れにしない(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond) // 最初の待ち（0.2秒±20%）より短い
+		defer cancel()
+		c := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			cancel()
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody, Header: http.Header{}}, nil
+		})}
+
+		err := newFetcher(c).getJSON(ctx, "http://upstream.invalid/", &struct{}{})
+
+		assert.ErrorIs(t, err, context.Canceled)
+		assert.False(t, errors.As(err, new(*domain.UpstreamError)), "%v", err)
 	})
 }
