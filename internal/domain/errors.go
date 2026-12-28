@@ -13,6 +13,9 @@ var (
 	ErrEmailNotVerified = errors.New("email not verified")
 	// ErrDBUnavailable は DB に繋がらない・応答しないときのエラー。ハンドラは 503 にする。
 	ErrDBUnavailable = errors.New("database unavailable")
+	// ErrUpstreamInvalidShape は、外部 API の応答が JSON だが、必須の項目が無いか型が違うときのエラー（ADR-014 の4節）。
+	// UpstreamError にしないので、ハンドラは分類できないエラーとして 500 にする。
+	ErrUpstreamInvalidShape = errors.New("upstream response has an invalid shape")
 )
 
 // UpstreamErrorKind は外部 API の失敗の種別。値は Next の ApiErrorType と同じ文字列で、応答の code に出る。
