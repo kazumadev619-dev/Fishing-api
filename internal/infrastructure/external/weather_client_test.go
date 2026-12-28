@@ -98,7 +98,7 @@ func owmCurrentWith(t *testing.T, mutate func(m map[string]any)) []byte {
 	return out
 }
 
-// #414 相当：風速・気圧が数でない・欠けている応答は 502 の上流の失敗にする。
+// #414 相当：風速・気圧が数でない・欠けている応答は 0 にせず失敗にする。
 func TestWeatherClient_FetchCurrent_InvalidValues(t *testing.T) {
 	wind := func(m map[string]any) map[string]any { return m["wind"].(map[string]any) }
 	main := func(m map[string]any) map[string]any { return m["main"].(map[string]any) }
@@ -126,10 +126,7 @@ func TestWeatherClient_FetchCurrent_InvalidValues(t *testing.T) {
 
 			_, err := c.FetchCurrent(t.Context(), 35, 139, "metric")
 
-			var ue *domain.UpstreamError
-			require.ErrorAs(t, err, &ue)
-			assert.Equal(t, domain.UpstreamServerError, ue.Kind)
-			assert.Equal(t, 502, ue.StatusCode)
+			assertInvalidShape(t, err)
 		})
 	}
 }

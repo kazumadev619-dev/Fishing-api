@@ -1,17 +1,21 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -88,4 +92,55 @@ func TestRespondClassifiedError_ExtraFields(t *testing.T) {
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	assert.Equal(t, false, body["success"])
 	assert.Equal(t, "SERVER_ERROR", body["code"])
+}
+
+// 上流の JSON の形が違うときは、4つのルートとも分類できない失敗の 500 にする（ADR-014 の4節）。
+// 内部の文は応答に出さず、ERROR のログを1行だけ残す。
+func TestRoutes_上流の応答の形が違うと500(t *testing.T) {
+	invalid := fmt.Errorf("fetching: %w: missing internal-detail", domain.ErrUpstreamInvalidShape)
+	tests := []struct {
+		name     string
+		serve    func(t *testing.T) *httptest.ResponseRecorder
+		wantBody string
+	}{
+		{"天気", func(t *testing.T) *httptest.ResponseRecorder {
+			m := &MockWeatherUsecase{}
+			m.On("GetCurrent", mock.Anything, 35.0, 139.0, "metric").Return(nil, false, invalid)
+			w := serveWeather(m, "/api/weather?lat=35&lon=139")
+			m.AssertExpectations(t)
+			return w
+		}, `{"success":false,"error":"天気データの取得中にエラーが発生しました","code":"INTERNAL_ERROR"}`},
+		{"潮汐", func(t *testing.T) *httptest.ResponseRecorder {
+			m := &MockTideUsecase{}
+			m.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "week").Return(nil, false, invalid)
+			w := serveTide(m, "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27")
+			m.AssertExpectations(t)
+			return w
+		}, `{"error":"Failed to fetch tide data","status":500}`},
+		{"地図", func(t *testing.T) *httptest.ResponseRecorder {
+			return serveSearch(t, &stubSearcher{err: invalid}, "?q=tokyo")
+		}, `{"error":"Failed to search locations","status":500}`},
+		{"点数", func(t *testing.T) *httptest.ResponseRecorder {
+			m := &MockScoreUsecase{}
+			m.On("GetScore", mock.Anything, mock.Anything).Return(nil, invalid)
+			w := serveScores(m, scoresURL)
+			m.AssertExpectations(t)
+			return w
+		}, `{"error":"Failed to calculate fishing score"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := &bytes.Buffer{}
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			w := tt.serve(t)
+
+			assert.Equal(t, http.StatusInternalServerError, w.Code)
+			assert.JSONEq(t, tt.wantBody, w.Body.String())
+			assert.Equal(t, 1, strings.Count(logs.String(), `"level":"ERROR"`))
+			assert.Contains(t, logs.String(), "internal-detail", "原因はログに残す")
+		})
+	}
 }

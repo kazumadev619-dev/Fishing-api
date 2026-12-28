@@ -223,6 +223,8 @@ func TestGetScore_PartialFailures(t *testing.T) {
 		{"天気だけ失敗は天気の失敗", weatherErr, nil, weatherErr},
 		{"潮汐だけ失敗は潮汐の失敗", nil, tideErr, tideErr},
 		{"両方失敗は天気の失敗", weatherErr, tideErr, weatherErr},
+		{"天気の応答の形が違えば点数も失敗", domain.ErrUpstreamInvalidShape, nil, domain.ErrUpstreamInvalidShape},
+		{"潮汐の応答の形が違えば点数も失敗", nil, domain.ErrUpstreamInvalidShape, domain.ErrUpstreamInvalidShape},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

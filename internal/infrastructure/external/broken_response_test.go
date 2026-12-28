@@ -1,8 +1,10 @@
 package external
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -95,4 +97,165 @@ func TestUpstreamClients_型が違う応答は500の側(t *testing.T) {
 			assert.Equal(t, int32(1), calls.Load())
 		})
 	}
+}
+
+// 必須の項目が無いことと null は同じ扱いで、0 や空文字にせず 500 の側にする。
+func TestWeatherClient_必須の項目が欠けた応答は500の側(t *testing.T) {
+	fields := []struct {
+		name string   // エラーに入る項目の名前
+		path []string // 応答の中の場所。"0" は配列の先頭
+	}{
+		{"wind.speed", []string{"wind", "speed"}},
+		{"main.pressure", []string{"main", "pressure"}},
+		{"main.temp", []string{"main", "temp"}},
+		{"main.humidity", []string{"main", "humidity"}},
+		{"weather", []string{"weather"}},
+		{"weather[0].main", []string{"weather", "0", "main"}},
+		{"weather[0].description", []string{"weather", "0", "description"}},
+		{"sys.sunrise", []string{"sys", "sunrise"}},
+		{"sys.sunset", []string{"sys", "sunset"}},
+		{"clouds.all", []string{"clouds", "all"}},
+		// 親が丸ごと欠けたとき
+		{"wind.speed", []string{"wind"}},
+		{"main.pressure", []string{"main"}},
+		{"sys.sunrise", []string{"sys"}},
+		{"clouds.all", []string{"clouds"}},
+		{"weather[0].main", []string{"weather", "0"}},
+	}
+	for _, f := range fields {
+		for _, mode := range []string{"無い", "null"} {
+			t.Run(strings.Join(f.path, ".")+" が"+mode, func(t *testing.T) {
+				body := owmCurrentWith(t, func(m map[string]any) { breakField(m, f.path, mode == "無い") })
+
+				assertMissing(t, body, f.name)
+			})
+		}
+	}
+	t.Run("weather が空", func(t *testing.T) {
+		assertMissing(t, owmCurrentWith(t, func(m map[string]any) { m["weather"] = []any{} }), "weather")
+	})
+	for _, body := range []string{`null`, `{}`} {
+		t.Run("本文が "+body, func(t *testing.T) { assertMissing(t, []byte(body), "wind.speed") })
+	}
+}
+
+// breakField は path の項目を消すか null にする。配列の要素そのものは、消す代わりに空のオブジェクトにする。
+func breakField(m map[string]any, path []string, remove bool) {
+	var cur any = m
+	for _, k := range path[:len(path)-1] {
+		if k == "0" {
+			cur = cur.([]any)[0]
+		} else {
+			cur = cur.(map[string]any)[k]
+		}
+	}
+	last := path[len(path)-1]
+	switch c := cur.(type) {
+	case []any:
+		if remove {
+			c[0] = map[string]any{}
+		} else {
+			c[0] = nil
+		}
+	case map[string]any:
+		if remove {
+			delete(c, last)
+		} else {
+			c[last] = nil
+		}
+	}
+}
+
+func assertMissing(t *testing.T, body []byte, field string) {
+	t.Helper()
+	srv, calls := countingServer(t, body)
+
+	w, err := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client()).FetchCurrent(t.Context(), 35, 139, "metric")
+
+	assert.Nil(t, w)
+	assertInvalidShape(t, err)
+	assert.ErrorContains(t, err, "missing "+field)
+	assert.Equal(t, int32(1), calls.Load())
+}
+
+func TestWeatherClient_必須の項目が0でも成功(t *testing.T) {
+	body := owmCurrentWith(t, func(m map[string]any) {
+		m["wind"] = map[string]any{"speed": 0}
+		m["main"] = map[string]any{"temp": 0, "pressure": 0, "humidity": 0}
+		m["clouds"] = map[string]any{"all": 0}
+		m["sys"] = map[string]any{"sunrise": 0, "sunset": 0}
+		m["weather"] = []any{map[string]any{"main": "", "description": ""}}
+	})
+	srv, _ := countingServer(t, body)
+
+	w, err := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client()).FetchCurrent(t.Context(), 35, 139, "metric")
+
+	require.NoError(t, err)
+	assert.Zero(t, w.WindSpeed)
+	assert.Zero(t, w.Temperature)
+}
+
+// 欠けてよい項目で、天気と点数を止めない。
+func TestWeatherClient_任意の項目が無くても成功(t *testing.T) {
+	paths := [][]string{
+		{"visibility"},
+		{"wind", "deg"},
+		{"wind", "gust"},
+		{"rain"},
+		{"snow"},
+		{"name"},
+		{"sys", "country"},
+		{"coord"},
+		{"dt"},
+		{"timezone"},
+		{"main", "feels_like"},
+		{"main", "temp_min"},
+		{"main", "temp_max"},
+		{"weather", "0", "id"},
+		{"weather", "0", "icon"},
+	}
+	for _, path := range paths {
+		for _, mode := range []string{"無い", "null"} {
+			t.Run(strings.Join(path, ".")+" が"+mode, func(t *testing.T) {
+				srv, _ := countingServer(t, owmCurrentWith(t, func(m map[string]any) { breakField(m, path, mode == "無い") }))
+
+				_, err := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client()).FetchCurrent(t.Context(), 35, 139, "metric")
+
+				require.NoError(t, err)
+			})
+		}
+	}
+}
+
+// 予報は list が配列であることだけを確かめる。
+func TestWeatherClient_FetchForecast_形(t *testing.T) {
+	fetch := func(t *testing.T, body string) (json.RawMessage, error) {
+		srv, calls := countingServer(t, []byte(body))
+		raw, err := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client()).FetchForecast(t.Context(), 35, 139, "metric")
+		assert.Equal(t, int32(1), calls.Load())
+		return raw, err
+	}
+	for _, body := range []string{`null`, `{}`, `[]`, `"x"`, `{"list":null}`, `{"list":{}}`, `{"list":"a"}`} {
+		t.Run(body, func(t *testing.T) {
+			raw, err := fetch(t, body)
+
+			assert.Nil(t, raw)
+			assertInvalidShape(t, err)
+		})
+	}
+	for _, body := range []string{`{"list":[]}`, `{"cod":"200","list":[null,1,{"x":"y"}],"z":1.5}`} {
+		t.Run("通す "+body, func(t *testing.T) {
+			raw, err := fetch(t, body)
+
+			require.NoError(t, err)
+			assert.Equal(t, body, string(raw))
+		})
+	}
+	t.Run("読めない", func(t *testing.T) {
+		_, err := fetch(t, `{"list":[`)
+
+		var ue *domain.UpstreamError
+		require.ErrorAs(t, err, &ue)
+		assert.Equal(t, 502, ue.StatusCode)
+	})
 }

@@ -35,7 +35,7 @@ var retryableStatuses = []int{
 	http.StatusGatewayTimeout,
 }
 
-// fetcher は外部 API に GET して JSON を読む。失敗は *domain.UpstreamError に分類し、対象ならリトライする。
+// fetcher は外部 API に GET して JSON を読む。通信の失敗は *domain.UpstreamError に分類し、対象ならリトライする。
 type fetcher struct {
 	client         *http.Client
 	attemptTimeout time.Duration
@@ -73,10 +73,7 @@ func (f *fetcher) getJSON(ctx context.Context, rawURL string, out any) error {
 
 		body, err := f.attempt(ctx, rawURL)
 		if err == nil {
-			if jerr := json.Unmarshal(body, out); jerr != nil {
-				return fmt.Errorf("decoding upstream response: %w", domain.NewInvalidUpstreamResponse("%w", jerr))
-			}
-			return nil
+			return decode(body, out)
 		}
 		if !errors.As(err, &lastErr) {
 			return err // 呼び出し元の取り消しなど、上流の失敗ではないもの
@@ -86,6 +83,24 @@ func (f *fetcher) getJSON(ctx context.Context, rawURL string, out any) error {
 		}
 	}
 	return lastErr
+}
+
+// decode は本文を out に読む。JSON として読めなければ 502、読めるが型が違えば 500 の側のエラーにする（ADR-014 の4節）。
+func decode(body []byte, out any) error {
+	err := json.Unmarshal(body, out)
+	var syntaxErr *json.SyntaxError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &syntaxErr): // Unmarshal は先に全体の構文を確かめるので、型の誤りより先に出る
+		return fmt.Errorf("decoding upstream response: %w", domain.NewInvalidUpstreamResponse("%w", err))
+	default:
+		return fmt.Errorf("decoding upstream response: %w: %w", domain.ErrUpstreamInvalidShape, err)
+	}
+}
+
+func missingFieldError(name string) error {
+	return fmt.Errorf("%w: missing %s", domain.ErrUpstreamInvalidShape, name)
 }
 
 // withJitter は d に ±20% のばらつきを足す。
