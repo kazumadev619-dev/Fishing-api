@@ -21,7 +21,7 @@ echo 'package main' >"$tmp/main.go"
 code=$(commit)
 
 run() { # 本文 [作成者] [head]
-  (cd "$tmp" && PR_BODY="$1" PR_AUTHOR="${2-someone}" BASE_SHA="$base" HEAD_SHA="${3:-$code}" "$script" 2>&1)
+  (cd "$tmp" && printf '%s' "$1" | PR_AUTHOR="${2-someone}" BASE_SHA="$base" HEAD_SHA="${3:-$code}" "$script" 2>&1)
 }
 
 failed=0
@@ -44,6 +44,14 @@ check 0 '3つの欄を書いた本文は通る' "$(body '- a' '- b' '- c')"
 check 1 '本文が空なら落ちる' ''
 template=$(cat "$(dirname "$script")/../.github/PULL_REQUEST_TEMPLATE.md")
 check 1 'テンプレートのままなら落ちる' "$template"
+# テンプレートの見出しとスクリプトの見出しがずれると「見出しが無い」になる
+out=$(run "$template" || true)
+for heading in テスト項目 テストで保証していること 変異テストの結果; do
+  if [[ $out != *"「## $heading」の中身が無い"* ]]; then
+    echo "NG テンプレートのままの本文は中身が無いで落ちる: $heading" >&2
+    failed=1
+  fi
+done
 
 # 3つの欄のそれぞれで、書いていない形を落とす
 empty=(
@@ -67,6 +75,7 @@ check 1 'コメントの中の見出しは数えない' $'<!--\n'"$all"$'\n-->'
 check 1 'コードブロックの中の見出しは数えない' $'````md\n```\n'"$all"$'\n````'
 check 1 '波線のコードブロックの中の見出しは数えない' $'~~~\n'"$all"$'\n~~~'
 check 0 '表を書いた本文は通る' "$(body $'| a | b |\n|---|---|\n| 値 | |' '- [x] b' $'```\nok\n```')"
+check 0 '60,000字の日本語の本文は通る' "$(body "$(printf 'あ%.0s' {1..60000})" '- b' '- c')"
 check 0 'CRLFの本文は通る' "${all//$'\n'/$'\r\n'}"
 check 1 'CRLFの見本は落ちる' "${template//$'\n'/$'\r\n'}"
 check 0 'インラインコードのコメント記号は本文を消さない' "$(body '`<!--` を取り除く' '- b' '- c')"
@@ -74,11 +83,12 @@ check 0 '行頭の3連バッククォートのインラインコードはコー�
 check 0 '閉じたコメントの後ろは数える' "$(body '<!-- x --> a' '- b' '- c')"
 
 for v in '対象外（文言だけの変更）' '対象外(文言だけの変更)' '- 対象外（文言だけの変更）。' $'| 対象外（変えた分岐が無い） | |' \
-  '対象外の PR を通す'; do
+  '対象外（文言だけの変更)' '対象外(文言だけの変更）' '対象外の PR を通す'; do
   check 0 "理由のある対象外は通る: $v" "$(body "$v" "$v" "$v")"
 done
 for v in '対象外（）' '対象外()' '対象外（ 　）' '対象外（理由）' '対象外( 理由 )' '- 対象外（理由）' $'| 対象外（） | |' \
-  '対象外' '対象外です' '対象外。' '対象外とします。' '対象外：時間が無い' '対象外（' '**対象外（理由）**'; do
+  '対象外' '対象外です' '対象外。' '対象外とします。' '対象外：時間が無い' '対象外（' '**対象外（理由）**' \
+  '対象外（)' '対象外(）' '対象外（ 　)' '対象外（理由)' '対象外(理由）'; do
   check 1 "理由の無い対象外は落ちる（テスト項目）: $v" "$(body "$v" '- b' '- c')"
   check 1 "理由の無い対象外は落ちる（保証）: $v" "$(body '- a' "$v" '- c')"
   check 1 "理由の無い対象外は落ちる（変異）: $v" "$(body '- a' '- b' "$v")"
@@ -110,9 +120,12 @@ done
 git -C "$tmp" checkout -q --detach "$base"
 git -C "$tmp" mv old.go old.md
 check 1 'コードを文書の名前に変えるPRは検査する' '' someone "$(commit)"
+# main が先に進んでも、この PR が変えたファイルだけを見る
+base=$(change other.go) check 0 '起点が進んでも文書だけのPRは検査しない' '' someone "$docs"
 check 128 '差分が取れなければ落ちる' "$all" someone 0000000000000000000000000000000000000000
 check 0 'RenovateのPRは検査しない' '' 'renovate[bot]'
 check 0 'DependabotのPRは検査しない' '' 'dependabot[bot]'
+check 0 '検査しないPRでも長い本文を読み切る' "$(printf 'あ%.0s' {1..60000})" 'renovate[bot]'
 for author in renovate 'github-actions[bot]' 'renovate[bot]x' ''; do
   check 1 "依存更新のbotでない作成者は検査する: $author" '' "$author"
 done

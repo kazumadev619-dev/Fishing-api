@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # PR の本文に、テストの3つの欄が書いてあるかを確かめる。中身が正しいかはレビューで見る。
-# 使い方: PR_BODY=... PR_AUTHOR=... BASE_SHA=... HEAD_SHA=... scripts/check-pr-body.sh
+# 使い方: PR_AUTHOR=... BASE_SHA=... HEAD_SHA=... scripts/check-pr-body.sh <本文のファイル
+# 本文は標準入力で受ける。環境変数で渡すと、runner がステップの始めに値をログに書く。
 # 依存更新の bot の PR と、文書（*.md と docs/ の png）だけの PR は検査しない。
 # 本文は信用できない入力なので、どこにも出力しない（「::」の行はワークフローのコマンドになる）。
 set -euo pipefail
+
+# 検査しないときも先に読み切る。読まずに終わると、pipefail のパイプで送り側が失敗する
+body=$(cat)
 
 # 作成者のログイン名は、本文やブランチ名と違って書き換えられない
 case ${PR_AUTHOR?} in
@@ -44,7 +48,8 @@ meaningful() {
   s=${s//\*\*/}
   # 「対象外」は、括弧の中に理由を書いたときだけ中身にする
   if [[ $s =~ ^対象外((です|とします)?[。．.]*$|（|\(|:|：) ]]; then
-    [[ $s =~ ^対象外（(.+)） || $s =~ ^対象外\((.+)\) ]] && [[ ${BASH_REMATCH[1]} != 理由 ]]
+    # 日本語入力では全角と半角の括弧が混ざるので、混ざりも受ける
+    [[ $s =~ ^対象外(（|\()(.+)(）|\)) ]] && [[ ${BASH_REMATCH[2]} != 理由 ]]
     return
   fi
   # 空、区切り線、記号だけ
@@ -125,7 +130,7 @@ while IFS= read -r line || [[ -n $line ]]; do
       filled[section]=1
     fi
   fi
-done <<<"${PR_BODY?}"
+done <<<"$body"
 if ((section >= 0)); then flush; fi
 
 status=0
