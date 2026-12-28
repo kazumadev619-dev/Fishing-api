@@ -51,7 +51,6 @@ const (
 	// 以下は専用の欄が要るので、Validation・AlreadyFavorited からだけ作る。
 	validation
 	alreadyFavorited
-	kindCount
 )
 
 type row struct {
@@ -61,25 +60,110 @@ type row struct {
 	class  Class
 }
 
-// table は ADR-014 の「失敗の種類の一覧」。添字が Kind。
-var table = [kindCount]row{
-	BadRequest:            {http.StatusBadRequest, "about:blank", "Bad Request", Domain},
-	validation:            {http.StatusUnprocessableEntity, "/problems/validation", "Validation Failed", Domain},
-	FavoritesLimit:        {http.StatusUnprocessableEntity, "/problems/favorites-limit", "Favorites Limit Reached", Domain},
-	alreadyFavorited:      {http.StatusConflict, "/problems/already-favorited", "Already Favorited", Domain},
-	NotFound:              {http.StatusNotFound, "about:blank", "Not Found", Domain},
-	MethodNotAllowed:      {http.StatusMethodNotAllowed, "about:blank", "Method Not Allowed", Domain},
-	ContentTooLarge:       {http.StatusRequestEntityTooLarge, "about:blank", "Request Entity Too Large", Domain},
-	RateLimited:           {http.StatusTooManyRequests, "about:blank", "Too Many Requests", Domain},
-	UpstreamTimeout:       {http.StatusGatewayTimeout, "about:blank", "Gateway Timeout", Transient},
-	UpstreamFailed:        {http.StatusBadGateway, "about:blank", "Bad Gateway", Transient},
-	UpstreamUnreadable:    {http.StatusBadGateway, "about:blank", "Bad Gateway", Transient},
-	UpstreamRateLimited:   {http.StatusServiceUnavailable, "about:blank", "Service Unavailable", Transient},
-	DBUnavailable:         {http.StatusServiceUnavailable, "about:blank", "Service Unavailable", Transient},
-	UpstreamRejected:      {http.StatusInternalServerError, "about:blank", "Internal Server Error", Unexpected},
-	UpstreamInvalidShape:  {http.StatusInternalServerError, "about:blank", "Internal Server Error", Unexpected},
-	InternalTokenMismatch: {http.StatusUnauthorized, "about:blank", "Unauthorized", Unexpected},
-	Internal:              {http.StatusInternalServerError, "about:blank", "Internal Server Error", Unexpected},
+// table は ADR-014 の「失敗の種類の一覧」。行の抜けは lint（exhaustive）が止める。
+var table = map[Kind]row{
+	BadRequest: {
+		status: http.StatusBadRequest,
+		typ:    "about:blank",
+		title:  "Bad Request",
+		class:  Domain,
+	},
+	validation: {
+		status: http.StatusUnprocessableEntity,
+		typ:    "/problems/validation",
+		title:  "Validation Failed",
+		class:  Domain,
+	},
+	FavoritesLimit: {
+		status: http.StatusUnprocessableEntity,
+		typ:    "/problems/favorites-limit",
+		title:  "Favorites Limit Reached",
+		class:  Domain,
+	},
+	alreadyFavorited: {
+		status: http.StatusConflict,
+		typ:    "/problems/already-favorited",
+		title:  "Already Favorited",
+		class:  Domain,
+	},
+	NotFound: {
+		status: http.StatusNotFound,
+		typ:    "about:blank",
+		title:  "Not Found",
+		class:  Domain,
+	},
+	MethodNotAllowed: {
+		status: http.StatusMethodNotAllowed,
+		typ:    "about:blank",
+		title:  "Method Not Allowed",
+		class:  Domain,
+	},
+	ContentTooLarge: {
+		status: http.StatusRequestEntityTooLarge,
+		typ:    "about:blank",
+		title:  "Request Entity Too Large",
+		class:  Domain,
+	},
+	RateLimited: {
+		status: http.StatusTooManyRequests,
+		typ:    "about:blank",
+		title:  "Too Many Requests",
+		class:  Domain,
+	},
+	UpstreamTimeout: {
+		status: http.StatusGatewayTimeout,
+		typ:    "about:blank",
+		title:  "Gateway Timeout",
+		class:  Transient,
+	},
+	UpstreamFailed: {
+		status: http.StatusBadGateway,
+		typ:    "about:blank",
+		title:  "Bad Gateway",
+		class:  Transient,
+	},
+	UpstreamUnreadable: {
+		status: http.StatusBadGateway,
+		typ:    "about:blank",
+		title:  "Bad Gateway",
+		class:  Transient,
+	},
+	UpstreamRateLimited: {
+		status: http.StatusServiceUnavailable,
+		typ:    "about:blank",
+		title:  "Service Unavailable",
+		class:  Transient,
+	},
+	DBUnavailable: {
+		status: http.StatusServiceUnavailable,
+		typ:    "about:blank",
+		title:  "Service Unavailable",
+		class:  Transient,
+	},
+	UpstreamRejected: {
+		status: http.StatusInternalServerError,
+		typ:    "about:blank",
+		title:  "Internal Server Error",
+		class:  Unexpected,
+	},
+	UpstreamInvalidShape: {
+		status: http.StatusInternalServerError,
+		typ:    "about:blank",
+		title:  "Internal Server Error",
+		class:  Unexpected,
+	},
+	InternalTokenMismatch: {
+		status: http.StatusUnauthorized,
+		typ:    "about:blank",
+		title:  "Unauthorized",
+		class:  Unexpected,
+	},
+	Internal: {
+		status: http.StatusInternalServerError,
+		typ:    "about:blank",
+		title:  "Internal Server Error",
+		class:  Unexpected,
+	},
 }
 
 // detail は外のパッケージから名前を書けない型。err.Error() の変数をうっかり渡すことを型で防ぐ。
@@ -130,12 +214,15 @@ func newProblem(ctx context.Context, k Kind) *Problem {
 	if c, ok := ctx.(*gin.Context); ok && c.Request != nil {
 		sc = trace.SpanContextFromContext(c.Request.Context()) //nolint:contextcheck // gin.Context は要求の ctx を別に持つ
 	}
-	tid := sc.TraceID()
+	return &Problem{kind: k, instance: newInstance(sc.TraceID())}
+}
+
+// newInstance は問い合わせ用の番号を作る。trace_id が無ければ乱数にする。
+func newInstance(tid trace.TraceID) string {
 	if !tid.IsValid() {
 		_, _ = rand.Read(tid[:]) // Go 1.24 以降は失敗しない
 	}
-	id := tid.String()
-	return &Problem{kind: k, instance: "/errors/" + id}
+	return "/errors/" + tid.String()
 }
 
 // WithDetail は補足の文を足す。文字列の定数だけを渡せる。
@@ -151,7 +238,11 @@ func (p *Problem) WithRetryAfter(d time.Duration) *Problem {
 }
 
 // Write は応答を書く。Allow など、すでにあるヘッダーは消さない。
+// 後ろのハンドラは止めないので、ミドルウェアでは c.Abort() も呼ぶ。
 func (p *Problem) Write(w http.ResponseWriter) error {
+	if p.instance == "" { // New などを通さずに作られた Problem
+		p.instance = newInstance(trace.TraceID{})
+	}
 	r := table[p.kind]
 	body := struct {
 		Type       string       `json:"type"`
