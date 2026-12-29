@@ -134,5 +134,34 @@ for author in renovate 'github-actions[bot]' 'renovate[bot]x' ''; do
   check 1 "依存更新のbotでない作成者は検査する: $author" '' "$author"
 done
 
+# ワークフローの本文を取る行を、偽の gh で流す。pipefail が無いと、検査しない PR で API の失敗を見逃す
+workflow="$(dirname "$script")/../.github/workflows/pr-body.yml"
+# shell: bash の次の行だけを抜く。外れると cmd が空になり、落ちるはずの確かめが通って失敗する
+cmd=$(sed -n '/^ *shell: bash$/{n;s/^ *run: \(gh api .*\)$/\1/p;}' "$workflow")
+mkdir "$tmp/bin" "$tmp/scripts"
+ln -s "$script" "$tmp/scripts/check-pr-body.sh"
+cat >"$tmp/bin/gh" <<'SH'
+#!/usr/bin/env bash
+[[ $* == 'api repos/o/r/pulls/7 --jq .body // ""' ]] || exit 2
+cat body
+exit "$GH_STATUS"
+SH
+chmod +x "$tmp/bin/gh"
+step() { # 期待(0|1) テスト名 ghの終了コード 本文 作成者 head
+  local got=0
+  printf '%s' "$4" >"$tmp/body"
+  (cd "$tmp" && PATH="$tmp/bin:$PATH" GH_STATUS=$3 GITHUB_REPOSITORY=o/r PR_NUMBER=7 \
+    PR_AUTHOR=$5 BASE_SHA=$base HEAD_SHA=$6 bash --noprofile --norc -eo pipefail -c "$cmd" >/dev/null 2>&1) || got=$?
+  if [[ $got != "$1" ]]; then
+    echo "NG ${2}（終了コード ${got}、期待 ${1}）" >&2
+    failed=1
+  fi
+}
+step 0 'ワークフローは API の本文で通る' 0 "$all" someone "$code"
+step 1 'ワークフローは API の空の本文で落ちる' 0 '' someone "$code"
+step 1 'API が失敗したら、本文が正しくても落ちる' 1 "$all" someone "$code"
+step 1 'API が失敗したら、bot の PR も落ちる' 1 '' 'renovate[bot]' "$code"
+step 1 'API が失敗したら、文書だけの PR も落ちる' 1 '' someone "$docs"
+
 finished=1
 exit $failed
