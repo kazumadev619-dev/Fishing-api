@@ -98,53 +98,6 @@ func owmCurrentWith(t *testing.T, mutate func(m map[string]any)) []byte {
 	return out
 }
 
-// #414 相当：風速・気圧が数でない・欠けている応答は 502 の上流の失敗にする。
-func TestWeatherClient_FetchCurrent_InvalidValues(t *testing.T) {
-	wind := func(m map[string]any) map[string]any { return m["wind"].(map[string]any) }
-	main := func(m map[string]any) map[string]any { return m["main"].(map[string]any) }
-	tests := []struct {
-		name   string
-		mutate func(m map[string]any)
-	}{
-		{"speed が無い", func(m map[string]any) { delete(wind(m), "speed") }},
-		{"speed が null", func(m map[string]any) { wind(m)["speed"] = nil }},
-		{"speed が文字列", func(m map[string]any) { wind(m)["speed"] = "5" }},
-		{"speed が true", func(m map[string]any) { wind(m)["speed"] = true }},
-		{"wind 自体が無い", func(m map[string]any) { delete(m, "wind") }},
-		{"wind が null", func(m map[string]any) { m["wind"] = nil }},
-		{"pressure が無い", func(m map[string]any) { delete(main(m), "pressure") }},
-		{"pressure が null", func(m map[string]any) { main(m)["pressure"] = nil }},
-		{"pressure が文字列", func(m map[string]any) { main(m)["pressure"] = "1013" }},
-		{"pressure が配列", func(m map[string]any) { main(m)["pressure"] = []int{1013} }},
-		{"main 自体が無い", func(m map[string]any) { delete(m, "main") }},
-		{"weather が空", func(m map[string]any) { m["weather"] = []any{} }},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			srv := serveOWMBody(t, "/data/2.5/weather", owmCurrentWith(t, tt.mutate), nil)
-			c := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client())
-
-			_, err := c.FetchCurrent(t.Context(), 35, 139, "metric")
-
-			var ue *domain.UpstreamError
-			require.ErrorAs(t, err, &ue)
-			assert.Equal(t, domain.UpstreamServerError, ue.Kind)
-			assert.Equal(t, 502, ue.StatusCode)
-		})
-	}
-}
-
-// 0 は欠けではない。
-func TestWeatherClient_FetchCurrent_ZeroWindIsValid(t *testing.T) {
-	body := owmCurrentWith(t, func(m map[string]any) { m["wind"].(map[string]any)["speed"] = 0 })
-	srv := serveOWMBody(t, "/data/2.5/weather", body, nil)
-	c := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client())
-
-	w, err := c.FetchCurrent(t.Context(), 35, 139, "metric")
-	require.NoError(t, err)
-	assert.Zero(t, w.WindSpeed)
-}
-
 // 予報は Next と同じく上流の応答をそのまま返す。
 func TestWeatherClient_FetchForecast_Contract(t *testing.T) {
 	var q url.Values

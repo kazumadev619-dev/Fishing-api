@@ -8,6 +8,7 @@ info:
     FishingConditionsApp のバックエンド。応答の形は Next の Route Handler と同じにする（ADR 0006）。
     エラーの3分類は Next の docs/reference/api-error-handling.md に従う。
     上流の失敗は 502、上流のタイムアウトは 504、DB の接続の失敗は 503 にする。
+    ただし、上流の応答が JSON で型が違うときと、天気・予報の必須の項目が無いときは 500 にする。
     どのパスも、Next が署名した内部トークンをヘッダー X-Internal-Token に要る（ADR 0006）。
     形式は JWT（HS256）で、iss は fishing-app、aud は fishing-api、sub は user.id（UUID）、exp は必須（発行から60秒）。
     確かめられなければ、クエリの確認より先に 401（UNAUTHORIZED）を返す。
@@ -303,7 +304,7 @@ components:
       type: string
       description: |
         UNAUTHORIZED は内部トークンが無いか不正（401）。
-        INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
+        INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗と上流の応答の形の違い（500）。
         TIMEOUT は 504、ほかの上流の失敗（RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）は 502。
         DB_UNAVAILABLE は 503。
       enum:

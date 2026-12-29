@@ -106,7 +106,7 @@ func TestUpstreamTracingNeverRecordsAPIKey(t *testing.T) {
 					gotQuery, gotTraceparent = r.URL.RawQuery, r.Header.Get("Traceparent")
 					w.WriteHeader(tc.status)
 					if tc.status == http.StatusOK {
-						_, _ = w.Write([]byte(`{"status":"OK","results":[]}`))
+						_, _ = w.Write([]byte(`{"status":"OK","results":[],"list":[]}`))
 						return
 					}
 					body := tc.body

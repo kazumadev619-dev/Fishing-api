@@ -237,7 +237,7 @@ type Coordinates struct {
 }
 
 // ErrorCode UNAUTHORIZED は内部トークンが無いか不正（401）。
-// INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
+// INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗と上流の応答の形の違い（500）。
 // TIMEOUT は 504、ほかの上流の失敗（RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）は 502。
 // DB_UNAVAILABLE は 503。
 type ErrorCode string
@@ -245,7 +245,7 @@ type ErrorCode string
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
 	// Code UNAUTHORIZED は内部トークンが無いか不正（401）。
-	// INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗（500）。
+	// INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗と上流の応答の形の違い（500）。
 	// TIMEOUT は 504、ほかの上流の失敗（RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）は 502。
 	// DB_UNAVAILABLE は 503。
 	Code *ErrorCode `json:"code,omitempty"`

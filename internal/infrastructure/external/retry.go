@@ -2,7 +2,6 @@ package external
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -35,7 +34,7 @@ var retryableStatuses = []int{
 	http.StatusGatewayTimeout,
 }
 
-// fetcher は外部 API に GET して JSON を読む。失敗は *domain.UpstreamError に分類し、対象ならリトライする。
+// fetcher は外部 API に GET して JSON を読む。通信の失敗は *domain.UpstreamError に分類し、対象ならリトライする。
 type fetcher struct {
 	client         *http.Client
 	attemptTimeout time.Duration
@@ -73,10 +72,7 @@ func (f *fetcher) getJSON(ctx context.Context, rawURL string, out any) error {
 
 		body, err := f.attempt(ctx, rawURL)
 		if err == nil {
-			if jerr := json.Unmarshal(body, out); jerr != nil {
-				return fmt.Errorf("decoding upstream response: %w", domain.NewInvalidUpstreamResponse("%w", jerr))
-			}
-			return nil
+			return decode(body, out)
 		}
 		if !errors.As(err, &lastErr) {
 			return err // 呼び出し元の取り消しなど、上流の失敗ではないもの
