@@ -8,7 +8,8 @@ info:
     FishingConditionsApp のバックエンド。応答の形は Next の Route Handler と同じにする（ADR 0006）。
     エラーの3分類は Next の docs/reference/api-error-handling.md に従う。
     上流の失敗は 502、上流のタイムアウトは 504、DB の接続の失敗は 503 にする。
-    ただし、上流の応答が JSON で型が違うときと、天気・予報の必須の項目が無いときは 500 にする。
+    ただし、上流の応答が JSON で型が違うときと、必須の項目が無いときは 500 にする。
+    潮汐のサービスに無い港を指定すると、潮汐とスコアは 422（application/problem+json）にする。
     どのパスも、Next が署名した内部トークンをヘッダー X-Internal-Token に要る（ADR 0006）。
     形式は JWT（HS256）で、iss は fishing-app、aud は fishing-api、sub は user.id（UUID）、exp は必須（発行から60秒）。
     確かめられなければ、クエリの確認より先に 401（UNAUTHORIZED）を返す。
@@ -80,6 +81,7 @@ paths:
               schema: { $ref: "#/components/schemas/TideResponse" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/ValidationProblem" }
         "500": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
@@ -136,6 +138,7 @@ paths:
               schema: { $ref: "#/components/schemas/ScoringResponse" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/ValidationProblem" }
         "500": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
@@ -196,6 +199,11 @@ paths:
         "504": { $ref: "#/components/responses/Error" }
 components:
   responses:
+    ValidationProblem:
+      description: 値が決まりに合わない。いまは、潮汐のサービスに無い港を指定したときだけ
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
     Error:
       description: エラー
       content:
@@ -264,7 +272,7 @@ components:
         latitude: { type: number, format: double, nullable: true }
         longitude: { type: number, format: double, nullable: true }
     Problem:
-      description: エラーの応答（RFC 9457）。決まりは FishingConditionsApp の ADR-014。まだどの応答からも参照していない
+      description: エラーの応答（RFC 9457）。決まりは FishingConditionsApp の ADR-014。いま参照しているのは 422 だけ
       type: object
       required: [type, title, status, instance]
       additionalProperties: false
