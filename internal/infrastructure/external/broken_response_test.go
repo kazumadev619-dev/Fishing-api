@@ -86,6 +86,10 @@ func TestUpstreamClients_型が違う応答は500の側(t *testing.T) {
 		_, err := newMapsClientWithHTTPClient("k", srv.URL, srv.Client()).SearchLocations(t.Context(), "q", 1)
 		return err
 	}
+	// 本物の例の1項目だけを差し替える。型の誤りを見落とすと 0 が入って成功するので、ほかの項目はそろえる。
+	current := func(object, field string, v any) string {
+		return string(owmCurrentWith(t, func(m map[string]any) { m[object].(map[string]any)[field] = v }))
+	}
 	tests := []struct {
 		name  string
 		fetch func(*testing.T, *httptest.Server) error
@@ -93,7 +97,11 @@ func TestUpstreamClients_型が違う応答は500の側(t *testing.T) {
 	}{
 		{"天気: 本文が配列", weather, `[]`},
 		{"天気: 本文が文字列", weather, `"x"`},
-		{"天気: 数値が文字列", weather, `{"wind":{"speed":"5"}}`},
+		// #414 相当：風速・気圧が数でない応答は 0 にせず失敗にする。
+		{"天気: speed が文字列", weather, current("wind", "speed", "5")},
+		{"天気: speed が true", weather, current("wind", "speed", true)},
+		{"天気: pressure が文字列", weather, current("main", "pressure", "1013")},
+		{"天気: pressure が配列", weather, current("main", "pressure", []int{1013})},
 		{"天気: 配列がオブジェクト", weather, `{"weather":{}}`},
 		{"天気: 整数に小数", weather, `{"main":{"humidity":64.5}}`},
 		{"天気: 大きすぎる数値", weather, `{"main":{"temp":1e400}}`},
@@ -257,7 +265,7 @@ func TestWeatherClient_FetchForecast_形(t *testing.T) {
 		assert.Equal(t, int32(1), calls.Load())
 		return raw, err
 	}
-	for _, body := range []string{`null`, `{}`, `[]`, `"x"`, `{"list":null}`, `{"list":{}}`, `{"list":"a"}`, `{"list":[1],"list":{}}`} {
+	for _, body := range []string{`null`, `{}`, `[]`, `"x"`, `{"list":null}`, `{"list":{}}`, `{"list":"a"}`, `{"list":[1],"list":{}}`, `{"list":{},"list":[1]}`} {
 		t.Run(body, func(t *testing.T) {
 			raw, err := fetch(t, body)
 

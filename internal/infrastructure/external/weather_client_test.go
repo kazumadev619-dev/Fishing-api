@@ -98,31 +98,6 @@ func owmCurrentWith(t *testing.T, mutate func(m map[string]any)) []byte {
 	return out
 }
 
-// #414 相当：風速・気圧が数でない応答は 0 にせず失敗にする。
-func TestWeatherClient_FetchCurrent_InvalidValues(t *testing.T) {
-	wind := func(m map[string]any) map[string]any { return m["wind"].(map[string]any) }
-	main := func(m map[string]any) map[string]any { return m["main"].(map[string]any) }
-	tests := []struct {
-		name   string
-		mutate func(m map[string]any)
-	}{
-		{"speed が文字列", func(m map[string]any) { wind(m)["speed"] = "5" }},
-		{"speed が true", func(m map[string]any) { wind(m)["speed"] = true }},
-		{"pressure が文字列", func(m map[string]any) { main(m)["pressure"] = "1013" }},
-		{"pressure が配列", func(m map[string]any) { main(m)["pressure"] = []int{1013} }},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			srv := serveOWMBody(t, "/data/2.5/weather", owmCurrentWith(t, tt.mutate), nil)
-			c := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client())
-
-			_, err := c.FetchCurrent(t.Context(), 35, 139, "metric")
-
-			assertInvalidShape(t, err)
-		})
-	}
-}
-
 // 予報は Next と同じく上流の応答をそのまま返す。
 func TestWeatherClient_FetchForecast_Contract(t *testing.T) {
 	var q url.Values

@@ -2,7 +2,6 @@ package external
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -83,24 +82,6 @@ func (f *fetcher) getJSON(ctx context.Context, rawURL string, out any) error {
 		}
 	}
 	return lastErr
-}
-
-// decode は本文を out に読む。JSON として読めなければ 502、読めるが型が違えば 500 の側のエラーにする（ADR-014 の4節）。
-func decode(body []byte, out any) error {
-	err := json.Unmarshal(body, out)
-	var syntaxErr *json.SyntaxError
-	switch {
-	case err == nil:
-		return nil
-	case errors.As(err, &syntaxErr): // Unmarshal は先に全体の構文を確かめるので、型の誤りより先に出る
-		return fmt.Errorf("decoding upstream response: %w", domain.NewInvalidUpstreamResponse("%w", err))
-	default:
-		return fmt.Errorf("decoding upstream response: %w: %w", domain.ErrUpstreamInvalidShape, err)
-	}
-}
-
-func missingFieldError(name string) error {
-	return fmt.Errorf("%w: missing %s", domain.ErrUpstreamInvalidShape, name)
 }
 
 // withJitter は d に ±20% のばらつきを足す。
