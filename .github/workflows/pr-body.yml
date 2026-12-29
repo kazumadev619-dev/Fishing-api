@@ -11,6 +11,8 @@ on:
 
 permissions:
   contents: read
+  # 本文を API で読むため
+  pull-requests: read
 
 jobs:
   pr-body:
@@ -28,9 +30,12 @@ jobs:
 
       - name: Test sections are written
         env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        # 本文は env で渡さない（runner がログに値を書く）。shell: bash は pipefail で jq の失敗を拾うため
+        # Re-run や遅れた実行が古い本文で通らないよう、イベントの写しではなく今の本文を読む
+        # 本文は env で渡さない（runner がログに値を書く）。shell: bash は pipefail で gh の失敗を拾うため
         shell: bash
-        run: jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" | scripts/check-pr-body.sh
+        run: gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.body // ""' | scripts/check-pr-body.sh
