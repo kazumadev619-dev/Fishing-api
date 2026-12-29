@@ -91,6 +91,9 @@ func TestUpstreamClients_型が違う応答は500の側(t *testing.T) {
 	current := func(object, field string, v any) string {
 		return string(owmCurrentWith(t, func(m map[string]any) { m[object].(map[string]any)[field] = v }))
 	}
+	harbor := func(v any) string {
+		return string(tideWith(t, func(m map[string]any) { m["tide"].(map[string]any)["port"].(map[string]any)["harbor_code"] = v }))
+	}
 	tests := []struct {
 		name  string
 		fetch func(*testing.T, *httptest.Server) error
@@ -108,8 +111,8 @@ func TestUpstreamClients_型が違う応答は500の側(t *testing.T) {
 		{"天気: 大きすぎる数値", weather, `{"main":{"temp":1e400}}`},
 		{"潮汐: chart が配列", tide, `{"status":1,"tide":{"chart":[]}}`},
 		{"潮汐: harbor_code が数字でない", tide, `{"status":1,"tide":{"port":{"harbor_code":"a"}}}`},
-		{"潮汐: harbor_code が abc", tide, `{"status":1,"tide":{"port":{"harbor_code":"abc"}}}`},
-		{"潮汐: harbor_code が true", tide, `{"status":1,"tide":{"port":{"harbor_code":true}}}`},
+		{"潮汐: harbor_code が abc", tide, harbor("abc")},
+		{"潮汐: harbor_code が true", tide, harbor(true)},
 		{"地図: results がオブジェクト", search, `{"status":"OK","results":{}}`},
 	}
 	for _, tt := range tests {
