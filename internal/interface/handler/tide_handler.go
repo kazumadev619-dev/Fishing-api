@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -116,6 +117,9 @@ func (h *TideHandler) GetTide(ctx context.Context, req openapi.GetTideRequestObj
 	}
 
 	data, fromCache, err := h.usecase.GetTideData(reqCtx, prefCode, portCode, date, tideRange)
+	if errors.Is(err, domain.ErrUnknownPort) {
+		return unknownPort(reqCtx, path), nil
+	}
 	if err != nil {
 		if status, resp, ok := classifyError(reqCtx, path, err); ok {
 			return tideStatusFromClassified(status, resp), nil

@@ -98,3 +98,25 @@ func TestGetTideData_APIError_NotCached(t *testing.T) {
 	api.AssertExpectations(t)
 	cache.AssertExpectations(t)
 }
+
+// 422・500・502 のどの失敗も、キャッシュに書かない（Set を期待していないので、呼べば panic する）。
+func TestGetTideData_失敗はキャッシュに書かない(t *testing.T) {
+	for name, apiErr := range map[string]error{
+		"422": domain.ErrUnknownPort,
+		"500": domain.ErrUpstreamInvalidShape,
+		"502": domain.NewInvalidUpstreamResponse("bad"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, cache := &MockTideAPI{}, &MockCache{}
+			cache.On("Get", mock.Anything, key).Return(nil, nil)
+			api.On("FetchTideData", mock.Anything, "13", "2", "2026-11-27", "week").Return(nil, apiErr)
+
+			_, _, err := NewTideUsecase(api, cache).GetTideData(t.Context(), "13", "2", "2026-11-27", "week")
+
+			require.ErrorIs(t, err, apiErr)
+			api.AssertNumberOfCalls(t, "FetchTideData", 1)
+			api.AssertExpectations(t)
+			cache.AssertExpectations(t)
+		})
+	}
+}

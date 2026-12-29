@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -163,8 +164,9 @@ func TestWeatherClient_必須の項目が欠けた応答は500の側(t *testing.
 func breakField(m map[string]any, path []string, remove bool) {
 	var cur any = m
 	for _, k := range path[:len(path)-1] {
-		if k == "0" {
-			cur = cur.([]any)[0]
+		if s, ok := cur.([]any); ok {
+			i, _ := strconv.Atoi(k)
+			cur = s[i]
 		} else {
 			cur = cur.(map[string]any)[k]
 		}
@@ -172,10 +174,11 @@ func breakField(m map[string]any, path []string, remove bool) {
 	last := path[len(path)-1]
 	switch c := cur.(type) {
 	case []any:
+		i, _ := strconv.Atoi(last)
 		if remove {
-			c[0] = map[string]any{}
+			c[i] = map[string]any{}
 		} else {
-			c[0] = nil
+			c[i] = nil
 		}
 	case map[string]any:
 		if remove {
