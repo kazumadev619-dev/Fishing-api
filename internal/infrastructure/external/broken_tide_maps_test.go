@@ -178,6 +178,16 @@ func TestTideClient_本物の0と空の一覧は通す(t *testing.T) {
 	assert.Empty(t, data.Days[0].Ebb)
 }
 
+// 満潮の無い日もそのまま通す。
+func TestTideClient_空のfloodは通す(t *testing.T) {
+	data, err := fetchTide(t, tideWith(t, func(m map[string]any) {
+		m["tide"].(map[string]any)["chart"].(map[string]any)["2026-11-27"].(map[string]any)["flood"] = []any{}
+	}))
+
+	require.NoError(t, err)
+	assert.Empty(t, data.Days[0].Flood)
+}
+
 func TestTideClient_任意の項目が無くても成功(t *testing.T) {
 	paths := [][]string{
 		{"message"},
