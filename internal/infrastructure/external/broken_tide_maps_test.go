@@ -69,6 +69,10 @@ func TestTideClient_必須の項目が欠けた応答は500の側(t *testing.T) 
 		{"tide.chart.tide.time", dayPath(lastDay, "tide", "1", "time")},
 		{"tide.chart.tide.cm", dayPath(lastDay, "tide", "1", "cm")},
 		{"tide.chart.flood.time", dayPath(lastDay, "flood", "1")},
+		// 最初の日だけ、最初の要素だけが壊れた場合
+		{"tide.chart.moon.title", dayPath("2026-11-27", "moon", "title")},
+		{"tide.chart.flood.time", dayPath(lastDay, "flood", "0", "time")},
+		{"tide.chart.tide.cm", dayPath(lastDay, "tide", "0", "cm")},
 	}
 	for _, f := range fields {
 		for _, mode := range []string{"無い", "null"} {
@@ -135,6 +139,7 @@ func TestTideClient_判定の順(t *testing.T) {
 			unknownPort(m)
 			delete(m, "status")
 		}, domain.ErrUpstreamInvalidShape},
+		{"status が 2 なら上流の失敗", func(m map[string]any) { m["status"] = 2 }, nil},
 		{"status が 0 なら港より先に上流の失敗", func(m map[string]any) {
 			unknownPort(m)
 			m["status"] = 0
@@ -244,6 +249,7 @@ func TestMapsClient_必須の項目が欠けた応答は500の側(t *testing.T) 
 		{"results.geometry.location.lat", []string{"results", "1", "geometry", "location"}},
 		{"results.geometry.location.lat", []string{"results", "1", "geometry"}},
 		{"results.place_id", []string{"results", "1"}},
+		{"results.place_id", []string{"results", "0", "place_id"}},
 	}
 	for _, f := range fields {
 		for _, mode := range []string{"無い", "null"} {
@@ -256,6 +262,15 @@ func TestMapsClient_必須の項目が欠けた応答は500の側(t *testing.T) 
 			})
 		}
 	}
+}
+
+// limit ちょうどの件まで確かめる。
+func TestMapsClient_返す最後の件が欠けた応答は500の側(t *testing.T) {
+	_, err := searchMaps(t, geocodeWith(t, func(m map[string]any) {
+		breakField(m, []string{"results", "1", "place_id"}, true)
+	}), 2)
+
+	assertInvalidShape(t, err)
 }
 
 func TestMapsClient_通す応答(t *testing.T) {

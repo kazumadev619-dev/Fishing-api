@@ -21,7 +21,7 @@ func (r problemResponse) VisitGetScoresResponse(w http.ResponseWriter) error {
 
 // unknownPort は、潮汐のサービスに無い港を指定されたときの 422。利用者が直せる失敗なので、ログは INFO（ADR-014）。
 func unknownPort(ctx context.Context, path string) problemResponse {
-	p := problem.Validation(ctx, problem.FieldError{Parameter: "portCode", Detail: "指定された港が見つかりません。"})
+	p := problem.Validation(ctx, problem.FieldError{Parameter: "portCode", Detail: "潮汐のサービスに無い港"})
 	slog.InfoContext(ctx, "Unknown port", "path", path, "instance", p.Instance())
 	return problemResponse{p}
 }

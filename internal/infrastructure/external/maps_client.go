@@ -49,8 +49,8 @@ type geocodeResponse struct {
 	Status *string `json:"status"`
 }
 
-// check は status と、返す件（limit まで）の必須の項目を確かめる（ADR-014 の4節）。
-func (d *geocodeResponse) check(limit int) error {
+// check は status と、結果の必須の項目を確かめる（ADR-014 の4節）。返す件に切ってから呼ぶ。
+func (d *geocodeResponse) check() error {
 	switch {
 	case d.Status == nil:
 		return missingFieldError("status")
@@ -60,7 +60,7 @@ func (d *geocodeResponse) check(limit int) error {
 	case d.Results == nil:
 		return missingFieldError("results")
 	}
-	for _, r := range d.Results[:min(len(d.Results), limit)] {
+	for _, r := range d.Results {
 		switch {
 		case r.PlaceID == nil:
 			return missingFieldError("results.place_id")
@@ -89,12 +89,13 @@ func (c *MapsClient) SearchLocations(ctx context.Context, query string, limit in
 		return nil, fmt.Errorf("maps API: %w", err)
 	}
 
-	if err := data.check(limit); err != nil {
+	data.Results = data.Results[:min(len(data.Results), limit)] // 返さない件は確かめない
+	if err := data.check(); err != nil {
 		return nil, fmt.Errorf("maps API: %w", err)
 	}
 
-	results := make([]*entity.LocationSearchResult, 0, min(len(data.Results), limit))
-	for _, r := range data.Results[:min(len(data.Results), limit)] {
+	results := make([]*entity.LocationSearchResult, 0, len(data.Results))
+	for _, r := range data.Results {
 		result := &entity.LocationSearchResult{
 			PlaceID:          *r.PlaceID,
 			Name:             r.Name,

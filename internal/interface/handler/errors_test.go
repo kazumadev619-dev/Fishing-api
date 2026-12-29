@@ -193,7 +193,7 @@ func TestRoutes_存在しない港は422(t *testing.T) {
 			delete(body, "instance")
 			assert.Equal(t, map[string]any{
 				"type": "/problems/validation", "title": "Validation Failed", "status": float64(422),
-				"errors": []any{map[string]any{"parameter": "portCode", "detail": "指定された港が見つかりません。"}},
+				"errors": []any{map[string]any{"parameter": "portCode", "detail": "潮汐のサービスに無い港"}},
 			}, body)
 			assert.NotContains(t, logs.String(), `"level":"ERROR"`)
 			assert.Equal(t, 1, strings.Count(logs.String(), `"level":"INFO"`))
@@ -207,11 +207,17 @@ func TestRoutes_存在しない港のinstanceはtrace_id(t *testing.T) {
 	traceID := trace.TraceID{1, 2, 3}
 	ctx := trace.ContextWithSpanContext(t.Context(),
 		trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: trace.SpanID{1}}))
-	m := &MockScoreUsecase{}
-	m.On("GetScore", mock.Anything, mock.Anything).Return(nil, domain.ErrUnknownPort)
+	tide := &MockTideUsecase{}
+	tide.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "week").Return(nil, false, domain.ErrUnknownPort)
+	scores := &MockScoreUsecase{}
+	scores.On("GetScore", mock.Anything, mock.Anything).Return(nil, domain.ErrUnknownPort)
 
-	w := serveScoresContext(ctx, m, scoresURL)
-	m.AssertExpectations(t)
-
-	assert.Contains(t, w.Body.String(), `"instance":"/errors/`+traceID.String()+`"`)
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"潮汐": serveTideContext(ctx, tide, testNow, "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27"),
+		"点数": serveScoresContext(ctx, scores, scoresURL),
+	} {
+		assert.Contains(t, w.Body.String(), `"instance":"/errors/`+traceID.String()+`"`, name)
+	}
+	tide.AssertExpectations(t)
+	scores.AssertExpectations(t)
 }
