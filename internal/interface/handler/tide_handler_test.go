@@ -34,13 +34,17 @@ func serveTide(m *MockTideUsecase, url string) *httptest.ResponseRecorder {
 }
 
 func serveTideAt(m *MockTideUsecase, now func() time.Time, url string) *httptest.ResponseRecorder {
+	return serveTideContext(context.Background(), m, now, url)
+}
+
+func serveTideContext(ctx context.Context, m *MockTideUsecase, now func() time.Time, url string) *httptest.ResponseRecorder {
 	gin.SetMode(gin.TestMode)
 	th := NewTideHandler(m)
 	th.now = now
 	r := gin.New()
 	RegisterOpenAPI(r, nil, th, nil, nil, nil)
 	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, url, nil))
+	r.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, url, nil))
 	return w
 }
 

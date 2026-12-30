@@ -30,13 +30,13 @@ func newMapsClientWithHTTPClient(apiKey, baseURL string, httpClient *http.Client
 
 type geocodeResponse struct {
 	Results []struct {
-		PlaceID          string `json:"place_id"`
-		Name             string `json:"name"`
-		FormattedAddress string `json:"formatted_address"`
+		PlaceID          *string `json:"place_id"`
+		Name             string  `json:"name"`
+		FormattedAddress *string `json:"formatted_address"`
 		Geometry         struct {
 			Location struct {
-				Lat float64 `json:"lat"`
-				Lng float64 `json:"lng"`
+				Lat *float64 `json:"lat"`
+				Lng *float64 `json:"lng"`
 			} `json:"location"`
 			LocationType string `json:"location_type"`
 		} `json:"geometry"`
@@ -46,7 +46,36 @@ type geocodeResponse struct {
 			Types     []string `json:"types"`
 		} `json:"address_components"`
 	} `json:"results"`
-	Status string `json:"status"`
+	Status *string `json:"status"`
+}
+
+// check は status と、返す limit 件までの必須の項目を確かめる（ADR-014 の4節）。返さない件は確かめない。
+func (d *geocodeResponse) check(limit int) error {
+	if d.Status == nil {
+		return missingFieldError("status")
+	}
+	switch *d.Status {
+	case "OK":
+		if d.Results == nil {
+			return missingFieldError("results")
+		}
+	case "ZERO_RESULTS": // results は無くてもよい。あれば下で確かめる
+	default:
+		return geocodeError(*d.Status)
+	}
+	for _, r := range d.Results[:min(len(d.Results), limit)] {
+		switch {
+		case r.PlaceID == nil:
+			return missingFieldError("results.place_id")
+		case r.FormattedAddress == nil:
+			return missingFieldError("results.formatted_address")
+		case r.Geometry.Location.Lat == nil:
+			return missingFieldError("results.geometry.location.lat")
+		case r.Geometry.Location.Lng == nil:
+			return missingFieldError("results.geometry.location.lng")
+		}
+	}
+	return nil
 }
 
 func (c *MapsClient) SearchLocations(ctx context.Context, query string, limit int) ([]*entity.LocationSearchResult, error) {
@@ -63,18 +92,19 @@ func (c *MapsClient) SearchLocations(ctx context.Context, query string, limit in
 		return nil, fmt.Errorf("maps API: %w", err)
 	}
 
-	if data.Status != "OK" && data.Status != "ZERO_RESULTS" {
-		return nil, fmt.Errorf("maps API: %w", geocodeError(data.Status))
+	if err := data.check(limit); err != nil {
+		return nil, fmt.Errorf("maps API: %w", err)
 	}
 
-	results := make([]*entity.LocationSearchResult, 0, min(len(data.Results), limit))
-	for _, r := range data.Results[:min(len(data.Results), limit)] {
+	returned := data.Results[:min(len(data.Results), limit)] // check で確かめた件だけ
+	results := make([]*entity.LocationSearchResult, 0, len(returned))
+	for _, r := range returned {
 		result := &entity.LocationSearchResult{
-			PlaceID:          r.PlaceID,
+			PlaceID:          *r.PlaceID,
 			Name:             r.Name,
-			FormattedAddress: r.FormattedAddress,
-			Latitude:         r.Geometry.Location.Lat,
-			Longitude:        r.Geometry.Location.Lng,
+			FormattedAddress: *r.FormattedAddress,
+			Latitude:         *r.Geometry.Location.Lat,
+			Longitude:        *r.Geometry.Location.Lng,
 			LocationType:     r.Geometry.LocationType,
 		}
 		a := &result.AddressComponents

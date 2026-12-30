@@ -225,6 +225,9 @@ func newInstance(tid trace.TraceID) string {
 	return "/errors/" + tid.String()
 }
 
+// Instance は応答に入る問い合わせ用の番号。ログに残して、番号から引けるようにする。
+func (p *Problem) Instance() string { return p.instance }
+
 // WithDetail は補足の文を足す。文字列の定数だけを渡せる。
 func (p *Problem) WithDetail(d detail) *Problem {
 	p.detail = d

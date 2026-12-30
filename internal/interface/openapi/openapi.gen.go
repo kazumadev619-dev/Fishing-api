@@ -352,6 +352,29 @@ type PortsResponse struct {
 	Total int `json:"total"`
 }
 
+// Problem エラーの応答（RFC 9457）。決まりは FishingConditionsApp の ADR-014。いま参照しているのは 422 だけ
+type Problem struct {
+	// Detail 補足。固定の文だけを入れる
+	Detail *string `json:"detail,omitempty"`
+
+	// Errors type が /problems/validation のときだけ。項目ごとの誤り。parameter は要求で使う項目の名前（lat など）。detail は開発者向けで画面には出さず、利用者が送った値そのものは入れない
+	Errors *[]struct {
+		Detail    string `json:"detail"`
+		Parameter string `json:"parameter"`
+	} `json:"errors,omitempty"`
+
+	// Instance /errors/ に trace_id を続けた値
+	Instance string `json:"instance"`
+
+	// LocationId type が /problems/already-favorited のときだけ
+	LocationId *openapi_types.UUID `json:"locationId,omitempty"`
+	Status     int                 `json:"status"`
+	Title      string              `json:"title"`
+
+	// Type 画面が個別に扱う失敗は /problems/...、ほかは about:blank
+	Type string `json:"type"`
+}
+
 // ScoreComponentName defines model for ScoreComponentName.
 type ScoreComponentName string
 
@@ -536,6 +559,9 @@ type WeatherResponse struct {
 
 // Error defines model for Error.
 type Error = ErrorResponse
+
+// ValidationProblem エラーの応答（RFC 9457）。決まりは FishingConditionsApp の ADR-014。いま参照しているのは 422 だけ
+type ValidationProblem = Problem
 
 // WeatherError defines model for WeatherError.
 type WeatherError = ErrorResponse
@@ -991,6 +1017,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 
 type ErrorJSONResponse ErrorResponse
 
+type ValidationProblemApplicationProblemPlusJSONResponse Problem
+
 type WeatherErrorJSONResponse ErrorResponse
 
 type GetTideRequestObject struct {
@@ -1053,6 +1081,22 @@ func (response GetTide401JSONResponse) VisitGetTideResponse(w http.ResponseWrite
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTide422ApplicationProblemPlusJSONResponse struct {
+	ValidationProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetTide422ApplicationProblemPlusJSONResponse) VisitGetTideResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1351,6 +1395,22 @@ func (response GetScores401JSONResponse) VisitGetScoresResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScores422ApplicationProblemPlusJSONResponse struct {
+	ValidationProblemApplicationProblemPlusJSONResponse
+}
+
+func (response GetScores422ApplicationProblemPlusJSONResponse) VisitGetScoresResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationProblemApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }

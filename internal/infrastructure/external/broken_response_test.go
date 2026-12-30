@@ -2,8 +2,10 @@ package external
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -90,6 +92,9 @@ func TestUpstreamClients_型が違う応答は500の側(t *testing.T) {
 	current := func(object, field string, v any) string {
 		return string(owmCurrentWith(t, func(m map[string]any) { m[object].(map[string]any)[field] = v }))
 	}
+	harbor := func(v any) string {
+		return string(tideWith(t, func(m map[string]any) { m["tide"].(map[string]any)["port"].(map[string]any)["harbor_code"] = v }))
+	}
 	tests := []struct {
 		name  string
 		fetch func(*testing.T, *httptest.Server) error
@@ -107,6 +112,8 @@ func TestUpstreamClients_型が違う応答は500の側(t *testing.T) {
 		{"天気: 大きすぎる数値", weather, `{"main":{"temp":1e400}}`},
 		{"潮汐: chart が配列", tide, `{"status":1,"tide":{"chart":[]}}`},
 		{"潮汐: harbor_code が数字でない", tide, `{"status":1,"tide":{"port":{"harbor_code":"a"}}}`},
+		{"潮汐: harbor_code が abc", tide, harbor("abc")},
+		{"潮汐: harbor_code が true", tide, harbor(true)},
 		{"地図: results がオブジェクト", search, `{"status":"OK","results":{}}`},
 	}
 	for _, tt := range tests {
@@ -160,28 +167,36 @@ func TestWeatherClient_必須の項目が欠けた応答は500の側(t *testing.
 }
 
 // breakField は path の項目を消すか null にする。配列の要素そのものは、消す代わりに空のオブジェクトにする。
+// path の書き間違いは、何も壊さずにテストが通らないように panic にする。
 func breakField(m map[string]any, path []string, remove bool) {
 	var cur any = m
-	for _, k := range path[:len(path)-1] {
-		if k == "0" {
-			cur = cur.([]any)[0]
-		} else {
-			cur = cur.(map[string]any)[k]
-		}
-	}
-	last := path[len(path)-1]
-	switch c := cur.(type) {
-	case []any:
-		if remove {
-			c[0] = map[string]any{}
-		} else {
-			c[0] = nil
-		}
-	case map[string]any:
-		if remove {
-			delete(c, last)
-		} else {
-			c[last] = nil
+	for i, k := range path {
+		isLast := i == len(path)-1
+		switch c := cur.(type) {
+		case []any:
+			n, err := strconv.Atoi(k)
+			if err != nil {
+				panic(fmt.Sprintf("breakField %v: %v", path, err))
+			}
+			cur = c[n]
+			if isLast && remove {
+				c[n] = map[string]any{}
+			} else if isLast {
+				c[n] = nil
+			}
+		case map[string]any:
+			next, ok := c[k]
+			if !ok {
+				panic(fmt.Sprintf("breakField %v: %q が無い", path, k))
+			}
+			cur = next
+			if isLast && remove {
+				delete(c, k)
+			} else if isLast {
+				c[k] = nil
+			}
+		default:
+			panic(fmt.Sprintf("breakField %v: %q の親がオブジェクトでも配列でもない", path, k))
 		}
 	}
 }
@@ -237,7 +252,10 @@ func TestWeatherClient_任意の項目が無くても成功(t *testing.T) {
 	for _, path := range paths {
 		for _, mode := range []string{"無い", "null"} {
 			t.Run(strings.Join(path, ".")+" が"+mode, func(t *testing.T) {
-				srv, _ := countingServer(t, owmCurrentWith(t, func(m map[string]any) { breakField(m, path, mode == "無い") }))
+				srv, _ := countingServer(t, owmCurrentWith(t, func(m map[string]any) {
+					m["snow"] = map[string]any{"1h": 1.5} // testdata は雨の日で、雪が無い
+					breakField(m, path, mode == "無い")
+				}))
 
 				w, err := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client()).FetchCurrent(t.Context(), 35, 139, "metric")
 

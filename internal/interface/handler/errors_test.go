@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // エラーの3分類：上流の失敗は 502、上流のタイムアウトは 504、DB の接続の失敗は 503。
@@ -150,4 +151,73 @@ func TestRoutes_上流の応答の形が違うと500(t *testing.T) {
 			assert.Contains(t, logs.String(), "internal-detail", "原因はログに残す")
 		})
 	}
+}
+
+// 存在しない港は利用者が直せる失敗なので、422 の problem+json を返し、ログは INFO にする（ADR-014 の①）。
+func TestRoutes_存在しない港は422(t *testing.T) {
+	unknown := fmt.Errorf("internal-detail: %w", domain.ErrUnknownPort)
+	tests := []struct {
+		name  string
+		serve func(t *testing.T) *httptest.ResponseRecorder
+	}{
+		{"潮汐", func(t *testing.T) *httptest.ResponseRecorder {
+			m := &MockTideUsecase{}
+			m.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "week").Return(nil, false, unknown)
+			w := serveTide(m, "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27")
+			m.AssertExpectations(t)
+			return w
+		}},
+		{"点数", func(t *testing.T) *httptest.ResponseRecorder {
+			m := &MockScoreUsecase{}
+			m.On("GetScore", mock.Anything, mock.Anything).Return(nil, unknown)
+			w := serveScores(m, scoresURL)
+			m.AssertExpectations(t)
+			return w
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := &bytes.Buffer{}
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			w := tt.serve(t)
+
+			assert.Equal(t, http.StatusUnprocessableEntity, w.Code)
+			assert.Equal(t, "application/problem+json", w.Header().Get("Content-Type"))
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			instance, _ := body["instance"].(string)
+			assert.Regexp(t, `^/errors/[0-9a-f]{32}$`, instance)
+			delete(body, "instance")
+			assert.Equal(t, map[string]any{
+				"type": "/problems/validation", "title": "Validation Failed", "status": float64(422),
+				"errors": []any{map[string]any{"parameter": "portCode", "detail": "潮汐のサービスに無い港"}},
+			}, body)
+			assert.NotContains(t, logs.String(), `"level":"ERROR"`)
+			assert.Equal(t, 1, strings.Count(logs.String(), `"level":"INFO"`))
+			assert.Contains(t, logs.String(), instance, "番号からログを引ける")
+		})
+	}
+}
+
+// instance は要求の trace_id にする（gin.Context を包んだ ctx を渡すと、無関係な乱数になる）。
+func TestRoutes_存在しない港のinstanceはtrace_id(t *testing.T) {
+	traceID := trace.TraceID{1, 2, 3}
+	ctx := trace.ContextWithSpanContext(t.Context(),
+		trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: trace.SpanID{1}}))
+	tide := &MockTideUsecase{}
+	tide.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "week").Return(nil, false, domain.ErrUnknownPort)
+	scores := &MockScoreUsecase{}
+	scores.On("GetScore", mock.Anything, mock.Anything).Return(nil, domain.ErrUnknownPort)
+
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"潮汐": serveTideContext(ctx, tide, testNow, "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27"),
+		"点数": serveScoresContext(ctx, scores, scoresURL),
+	} {
+		assert.Contains(t, w.Body.String(), `"instance":"/errors/`+traceID.String()+`"`, name)
+	}
+	tide.AssertExpectations(t)
+	scores.AssertExpectations(t)
 }

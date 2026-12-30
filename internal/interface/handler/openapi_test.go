@@ -287,6 +287,22 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 		},
 		{
+			name: "tide 422",
+			url:  "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27",
+			setupTide: func(m *MockTideUsecase) {
+				m.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "week").Return(nil, false, domain.ErrUnknownPort)
+			},
+			wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
+			name: "scores 422",
+			url:  scoresURL,
+			setupScore: func(m *MockScoreUsecase) {
+				m.On("GetScore", mock.Anything, mock.Anything).Return(nil, domain.ErrUnknownPort)
+			},
+			wantStatus: http.StatusUnprocessableEntity,
+		},
+		{
 			name: "tide 500",
 			url:  "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27",
 			setupTide: func(m *MockTideUsecase) {
