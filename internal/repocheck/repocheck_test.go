@@ -301,3 +301,95 @@ func TestDocsの地図のリンク先は実在する(t *testing.T) {
 		assert.NoError(t, err, "docs/README.md のリンク先が無い: %s", m[1])
 	}
 }
+
+// テーブル駆動テストのループは必ず t.Run でサブテストにする。
+// 1 回の実行結果に対して複数項目をアサートするだけのループは対象にしない。
+func Testテーブル駆動テストはtRunを使う(t *testing.T) {
+	fset := token.NewFileSet()
+	checked := 0
+	for _, path := range goFiles(t) {
+		if !strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file := parse(t, fset, path)
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil || !strings.HasPrefix(fn.Name.Name, "Test") {
+				continue
+			}
+			tables := tableVars(fn.Body)
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				// すでに t.Run の内側に入ったループは対象にしない
+				if isTRunCall(n) {
+					return false
+				}
+				rs, ok := n.(*ast.RangeStmt)
+				if !ok || !isTableRange(rs.X, tables) {
+					return true
+				}
+				checked++
+				if len(selectorCalls(rs.Body, "Run")) == 0 {
+					t.Errorf("%s: %s のテーブル駆動ループは t.Run でサブテストにする", fset.Position(rs.Pos()), fn.Name.Name)
+				}
+				return false
+			})
+		}
+	}
+	require.Positive(t, checked, "検査対象が無いと素通りする")
+}
+
+// tableVars は、関数内でテストテーブル（[]struct{...} または map[string]...）が代入された変数名を集める。
+func tableVars(body *ast.BlockStmt) map[string]bool {
+	vars := map[string]bool{"tests": true, "cases": true}
+	ast.Inspect(body, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok || len(assign.Lhs) != len(assign.Rhs) {
+			return true
+		}
+		for i, rhs := range assign.Rhs {
+			lhs, ok := assign.Lhs[i].(*ast.Ident)
+			if ok && isTableLiteral(rhs) {
+				vars[lhs.Name] = true
+			}
+		}
+		return true
+	})
+	return vars
+}
+
+func isTableRange(x ast.Expr, tables map[string]bool) bool {
+	if isTableLiteral(x) {
+		return true
+	}
+	if ident, ok := x.(*ast.Ident); ok {
+		return tables[ident.Name]
+	}
+	return false
+}
+
+// isTableLiteral は要素を持つ []struct{...}{...} または map[string]...{...} の複合リテラルかを返す。
+// 空の map[string]...{} は集計用の作業変数なので対象にしない。
+func isTableLiteral(expr ast.Expr) bool {
+	lit, ok := expr.(*ast.CompositeLit)
+	if !ok || len(lit.Elts) == 0 {
+		return false
+	}
+	switch typ := lit.Type.(type) {
+	case *ast.ArrayType:
+		_, ok := typ.Elt.(*ast.StructType)
+		return ok
+	case *ast.MapType:
+		k, ok := typ.Key.(*ast.Ident)
+		return ok && k.Name == "string"
+	}
+	return false
+}
+
+func isTRunCall(n ast.Node) bool {
+	call, ok := n.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	return ok && sel.Sel.Name == "Run"
+}

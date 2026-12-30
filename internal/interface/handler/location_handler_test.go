@@ -47,32 +47,38 @@ func serveSearch(t *testing.T, uc *stubSearcher, rawQuery string) *httptest.Resp
 // 期待する本文とヘッダーは Next の src/app/api/locations/search/route.ts のもの。
 func TestLocationHandler_Success(t *testing.T) {
 	for _, tt := range []struct {
+		name         string
 		fromCache    bool
 		cacheControl string
-	}{{false, "private, max-age=300"}, {true, "private, max-age=3600"}} {
-		uc := &stubSearcher{fromCache: tt.fromCache, results: []*entity.LocationSearchResult{{
-			PlaceID: "p1", FormattedAddress: "静岡県", Latitude: 34.5, Longitude: 138.5, LocationType: "APPROXIMATE",
-			AddressComponents: entity.AddressComponents{Country: "JP", Prefecture: "静岡県"},
-		}}}
-		w := serveSearch(t, uc, "?q="+url.QueryEscape(" 静岡,清水 "))
+	}{
+		{"上流から取得", false, "private, max-age=300"},
+		{"キャッシュから取得", true, "private, max-age=3600"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			uc := &stubSearcher{fromCache: tt.fromCache, results: []*entity.LocationSearchResult{{
+				PlaceID: "p1", FormattedAddress: "静岡県", Latitude: 34.5, Longitude: 138.5, LocationType: "APPROXIMATE",
+				AddressComponents: entity.AddressComponents{Country: "JP", Prefecture: "静岡県"},
+			}}}
+			w := serveSearch(t, uc, "?q="+url.QueryEscape(" 静岡,清水 "))
 
-		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-		assert.Equal(t, tt.cacheControl, w.Header().Get("Cache-Control"))
-		var body map[string]any
-		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-		meta, ok := body["meta"].(map[string]any)
-		require.True(t, ok)
-		assert.NotEmpty(t, meta["fetchedAt"])
-		delete(meta, "fetchedAt")
-		got, err := json.Marshal(body)
-		require.NoError(t, err)
-		fromCache, err := json.Marshal(tt.fromCache)
-		require.NoError(t, err)
-		assert.JSONEq(t, `{"status":200,"data":[{"place_id":"p1","formatted_address":"静岡県","latitude":34.5,"longitude":138.5,
-			"address_components":{"country":"JP","prefecture":"静岡県"},"location_type":"APPROXIMATE"}],
-			"meta":{"query":" 静岡,清水 ","count":1,"fromCache":`+string(fromCache)+`}}`, string(got))
-		assert.Equal(t, " 静岡,清水 ", uc.query)
-		assert.Equal(t, 10, uc.limit)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Equal(t, tt.cacheControl, w.Header().Get("Cache-Control"))
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+			meta, ok := body["meta"].(map[string]any)
+			require.True(t, ok)
+			assert.NotEmpty(t, meta["fetchedAt"])
+			delete(meta, "fetchedAt")
+			got, err := json.Marshal(body)
+			require.NoError(t, err)
+			fromCache, err := json.Marshal(tt.fromCache)
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"status":200,"data":[{"place_id":"p1","formatted_address":"静岡県","latitude":34.5,"longitude":138.5,
+				"address_components":{"country":"JP","prefecture":"静岡県"},"location_type":"APPROXIMATE"}],
+				"meta":{"query":" 静岡,清水 ","count":1,"fromCache":`+string(fromCache)+`}}`, string(got))
+			assert.Equal(t, " 静岡,清水 ", uc.query)
+			assert.Equal(t, 10, uc.limit)
+		})
 	}
 }
 
@@ -81,11 +87,17 @@ func TestLocationHandler_Limit(t *testing.T) {
 		"": 10, "&limit=": 10, "&limit=1": 1, "&limit=50": 50, "&limit=51": 50,
 		"&limit=99999999999999999999": 50, "&limit=007": 7, "&limit=3&limit=4": 3,
 	} {
-		uc := &stubSearcher{}
-		w := serveSearch(t, uc, "?q=ab"+raw)
-		assert.Equal(t, http.StatusOK, w.Code, raw)
-		assert.Equal(t, want, uc.limit, raw)
-		assert.Contains(t, w.Body.String(), `"data":[]`, raw)
+		name := raw
+		if name == "" {
+			name = "default"
+		}
+		t.Run(name, func(t *testing.T) {
+			uc := &stubSearcher{}
+			w := serveSearch(t, uc, "?q=ab"+raw)
+			assert.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, want, uc.limit)
+			assert.Contains(t, w.Body.String(), `"data":[]`)
+		})
 	}
 }
 
@@ -94,8 +106,10 @@ func TestLocationHandler_QueryLength(t *testing.T) {
 	for name, q := range map[string]string{
 		"サロゲートペア1文字": "𠮷", "日本語200文字": strings.Repeat("海", 200), "サロゲートペア100文字": strings.Repeat("𠮷", 100),
 	} {
-		w := serveSearch(t, &stubSearcher{}, "?q="+url.QueryEscape(q))
-		assert.Equal(t, http.StatusOK, w.Code, name)
+		t.Run(name, func(t *testing.T) {
+			w := serveSearch(t, &stubSearcher{}, "?q="+url.QueryEscape(q))
+			assert.Equal(t, http.StatusOK, w.Code)
+		})
 	}
 }
 
@@ -117,33 +131,44 @@ func TestLocationHandler_BadRequest(t *testing.T) {
 		"?q=ab&limit=%2B1": badLimit,
 		"?q=ab&limit=0":    "Limit must be at least 1",
 	} {
-		w := serveSearch(t, &stubSearcher{}, raw)
-		assert.Equal(t, http.StatusBadRequest, w.Code, raw)
-		body, err := json.Marshal(map[string]any{"error": want, "status": 400})
-		require.NoError(t, err)
-		assert.JSONEq(t, string(body), w.Body.String(), raw)
+		name := raw
+		if name == "" {
+			name = "empty"
+		}
+		t.Run(name, func(t *testing.T) {
+			w := serveSearch(t, &stubSearcher{}, raw)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			body, err := json.Marshal(map[string]any{"error": want, "status": 400})
+			require.NoError(t, err)
+			assert.JSONEq(t, string(body), w.Body.String())
+		})
 	}
 }
 
 func TestLocationHandler_Failures(t *testing.T) {
 	for _, tt := range []struct {
+		name   string
 		err    error
 		status int
 		body   string
 	}{
-		{errors.New("secret detail"), http.StatusInternalServerError, `{"error":"Failed to search locations","status":500}`},
+		{"想定外エラーは500", errors.New("secret detail"), http.StatusInternalServerError, `{"error":"Failed to search locations","status":500}`},
 		{
+			"上流クライアントエラーは502",
 			&domain.UpstreamError{Kind: domain.UpstreamClientError}, http.StatusBadGateway,
 			`{"error":"一時的に利用できません。時間をおいて再度お試しください。","code":"CLIENT_ERROR","retryable":false}`,
 		},
 		{
+			"タイムアウトは504",
 			&domain.UpstreamError{Kind: domain.UpstreamTimeout, Retryable: true}, http.StatusGatewayTimeout,
 			`{"error":"通信がタイムアウトしました。インターネット接続を確認して、もう一度お試しください。","code":"TIMEOUT","retryable":true}`,
 		},
 	} {
-		w := serveSearch(t, &stubSearcher{err: tt.err}, "?q=ab")
-		assert.Equal(t, tt.status, w.Code)
-		assert.JSONEq(t, tt.body, w.Body.String())
-		assert.Empty(t, w.Header().Get("Cache-Control"))
+		t.Run(tt.name, func(t *testing.T) {
+			w := serveSearch(t, &stubSearcher{err: tt.err}, "?q=ab")
+			assert.Equal(t, tt.status, w.Code)
+			assert.JSONEq(t, tt.body, w.Body.String())
+			assert.Empty(t, w.Header().Get("Cache-Control"))
+		})
 	}
 }

@@ -49,12 +49,14 @@ func TestSearch_ScopesQueryToJapan(t *testing.T) {
 		{"日本橋", "日本橋"},
 	}
 	for _, tt := range tests {
-		maps, cache := &stubMaps{}, newMemCache()
-		_, _, err := NewLocationUsecase(maps, cache).Search(context.Background(), tt.query, 10)
-		require.NoError(t, err)
-		assert.Equal(t, []string{tt.want}, maps.queries)
-		key := fmt.Sprintf("location:limit:10:query:%x", sha256.Sum256([]byte(tt.want)))
-		assert.Equal(t, map[string]time.Duration{key: time.Hour}, cache.ttls)
+		t.Run(tt.query, func(t *testing.T) {
+			maps, cache := &stubMaps{}, newMemCache()
+			_, _, err := NewLocationUsecase(maps, cache).Search(context.Background(), tt.query, 10)
+			require.NoError(t, err)
+			assert.Equal(t, []string{tt.want}, maps.queries)
+			key := fmt.Sprintf("location:limit:10:query:%x", sha256.Sum256([]byte(tt.want)))
+			assert.Equal(t, map[string]time.Duration{key: time.Hour}, cache.ttls)
+		})
 	}
 }
 
