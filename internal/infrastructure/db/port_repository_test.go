@@ -3,7 +3,9 @@ package db
 import (
 	"context"
 	"testing"
+	"time"
 
+	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -43,4 +45,34 @@ func TestPortRepository_List(t *testing.T) {
 	require.NoError(t, db.Close())
 	_, err = repo.List(ctx, "")
 	assert.Error(t, err)
+}
+
+// 問い合わせの最中に取り消されたら、DB に繋がらない失敗（503）ではなく、取り消しと分かるエラーを返す。
+func TestPortRepository_List_取り消しはcontextCanceledと分かる(t *testing.T) {
+	db := setupTestDB(t)
+
+	// 表を握って、一覧の問い合わせを待たせる
+	tx, err := db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	_, err = tx.ExecContext(t.Context(), `LOCK TABLE ports IN ACCESS EXCLUSIVE MODE`)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	listed := make(chan error, 1)
+	go func() {
+		_, err := NewPortRepository(db).List(ctx, "")
+		listed <- err
+	}()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`).Scan(&waiting)
+		return err == nil && waiting == 1
+	}, 10*time.Second, 10*time.Millisecond, "一覧の問い合わせが待ちに入らない")
+	cancel()
+
+	err = <-listed
+	require.ErrorIs(t, err, context.Canceled)
+	assert.NotErrorIs(t, err, domain.ErrDBUnavailable)
 }

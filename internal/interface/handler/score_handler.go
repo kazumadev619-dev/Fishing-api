@@ -82,6 +82,9 @@ func (h *ScoreHandler) GetScores(ctx context.Context, req openapi.GetScoresReque
 }
 
 func (h *ScoreHandler) handleError(ctx context.Context, path string, err error) openapi.GetScoresResponseObject {
+	if clientCanceled(ctx, path, err) {
+		return canceledResponse{}
+	}
 	if errors.Is(err, domain.ErrUnknownPort) {
 		return unknownPort(ctx, path)
 	}

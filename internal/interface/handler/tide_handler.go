@@ -117,6 +117,9 @@ func (h *TideHandler) GetTide(ctx context.Context, req openapi.GetTideRequestObj
 	}
 
 	data, fromCache, err := h.usecase.GetTideData(reqCtx, prefCode, portCode, date, tideRange)
+	if clientCanceled(reqCtx, path, err) {
+		return canceledResponse{}, nil
+	}
 	if errors.Is(err, domain.ErrUnknownPort) {
 		return unknownPort(reqCtx, path), nil
 	}

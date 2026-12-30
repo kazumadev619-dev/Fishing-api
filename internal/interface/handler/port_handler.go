@@ -31,6 +31,9 @@ func (h *PortHandler) GetPorts(ctx context.Context, req openapi.GetPortsRequestO
 	}
 
 	ports, err := h.usecase.List(reqCtx, prefCode)
+	if clientCanceled(reqCtx, path, err) {
+		return canceledResponse{}, nil
+	}
 	if err != nil {
 		// DB の読み取りだけなので、分類できる失敗は DB に繋がらない（503）に限る。
 		if _, resp, ok := classifyError(reqCtx, path, err); ok {
