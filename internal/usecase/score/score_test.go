@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -257,18 +258,23 @@ func TestGetScore_PartialFailures(t *testing.T) {
 	}
 }
 
-// 両方失敗すると応答の理由は天気になるので、潮汐の回数の上限をここで残さないと、どこにも出ない。
-func TestGetScore_両方失敗なら潮汐の上流の失敗もログに残す(t *testing.T) {
-	limited := &domain.UpstreamError{Kind: domain.UpstreamRateLimited, StatusCode: 429, Err: errors.New("tide-detail")}
+// 両方失敗すると応答の理由は天気になるので、潮汐の失敗をここで残さないと、どこにも出ない。
+func TestGetScore_両方失敗なら潮汐の失敗もログに残す(t *testing.T) {
 	weatherErr := &domain.UpstreamError{Kind: domain.UpstreamServerError, StatusCode: 500}
+	upstream := func(kind domain.UpstreamErrorKind, status int) error {
+		return &domain.UpstreamError{Kind: kind, StatusCode: status, Err: errors.New("tide-detail")}
+	}
 	for _, tt := range []struct {
 		name       string
 		wErr, tErr error
-		want       bool
+		want       map[string]any // ログの errorType と statusCode。nil ならログを出さない
 	}{
-		{"両方失敗", weatherErr, limited, true},
-		{"潮汐だけの失敗はハンドラが残す", nil, limited, false},
-		{"存在しない港は上流の失敗ではない", weatherErr, domain.ErrUnknownPort, false},
+		{"回数の上限", weatherErr, upstream(domain.UpstreamRateLimited, 429), map[string]any{"errorType": "RATE_LIMITED", "statusCode": 429.0}},
+		{"断られた", weatherErr, upstream(domain.UpstreamClientError, 403), map[string]any{"errorType": "CLIENT_ERROR", "statusCode": 403.0}},
+		{"応答の形が違う", weatherErr, fmt.Errorf("%w: tide-detail", domain.ErrUpstreamInvalidShape), map[string]any{}},
+		{"存在しない港は利用者が直せる", weatherErr, fmt.Errorf("tide: %w", domain.ErrUnknownPort), nil},
+		{"天気だけの失敗", weatherErr, nil, nil},
+		{"潮汐だけの失敗はハンドラが残す", nil, upstream(domain.UpstreamRateLimited, 429), nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			logs := &bytes.Buffer{}
@@ -279,16 +285,18 @@ func TestGetScore_両方失敗なら潮汐の上流の失敗もログに残す(t
 			_, err := newUC(&fakeWeather{err: tt.wErr}, &fakeTide{err: tt.tErr}, newMemCache(), time.Minute).GetScore(t.Context(), today)
 
 			require.Error(t, err)
-			if !tt.want {
+			if tt.want == nil {
 				assert.Empty(t, logs.String())
 				return
 			}
 			var line map[string]any
 			require.NoError(t, json.Unmarshal(logs.Bytes(), &line), "ログは1行だけ")
 			assert.Equal(t, "ERROR", line["level"])
-			assert.Equal(t, "RATE_LIMITED", line["errorType"])
-			assert.InDelta(t, 429, line["statusCode"], 0)
 			assert.Contains(t, line["error"], "tide-detail")
+			for _, k := range []string{"level", "error", "time", "msg"} {
+				delete(line, k)
+			}
+			assert.Equal(t, tt.want, line)
 		})
 	}
 }

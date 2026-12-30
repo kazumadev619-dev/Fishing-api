@@ -57,9 +57,9 @@ func TestMapsClient_StatusErrors(t *testing.T) {
 		retryable bool
 	}{
 		{"OVER_QUERY_LIMIT", domain.UpstreamRateLimited, false},
+		{"OVER_DAILY_LIMIT", domain.UpstreamRateLimited, false},
 		{"REQUEST_DENIED", domain.UpstreamClientError, false},
 		{"INVALID_REQUEST", domain.UpstreamClientError, false},
-		{"OVER_DAILY_LIMIT", domain.UpstreamClientError, false},
 		{"UNKNOWN_ERROR", domain.UpstreamServerError, true},
 	}
 	for _, tt := range tests {

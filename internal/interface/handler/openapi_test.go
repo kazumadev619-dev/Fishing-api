@@ -240,6 +240,15 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			wantStatus: http.StatusInternalServerError,
 		},
 		{
+			name: "weather 500 (CLIENT_ERROR)",
+			url:  "/api/weather?lat=35.68&lon=139.69",
+			setupWeather: func(m *MockWeatherUsecase) {
+				m.On("GetCurrent", mock.Anything, 35.68, 139.69, "metric").
+					Return(nil, false, &domain.UpstreamError{Kind: domain.UpstreamClientError, StatusCode: 401})
+			},
+			wantStatus: http.StatusInternalServerError,
+		},
+		{
 			name: "weather 502",
 			url:  "/api/weather?lat=35.68&lon=139.69",
 			setupWeather: func(m *MockWeatherUsecase) {
@@ -253,6 +262,15 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			url:  "/api/weather?lat=35.68&lon=139.69",
 			setupWeather: func(m *MockWeatherUsecase) {
 				m.On("GetCurrent", mock.Anything, 35.68, 139.69, "metric").Return(nil, false, domain.ErrDBUnavailable)
+			},
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name: "weather 503 (RATE_LIMITED)",
+			url:  "/api/weather?lat=35.68&lon=139.69",
+			setupWeather: func(m *MockWeatherUsecase) {
+				m.On("GetCurrent", mock.Anything, 35.68, 139.69, "metric").
+					Return(nil, false, &domain.UpstreamError{Kind: domain.UpstreamRateLimited, StatusCode: 429})
 			},
 			wantStatus: http.StatusServiceUnavailable,
 		},

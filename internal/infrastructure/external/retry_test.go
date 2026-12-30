@@ -37,6 +37,7 @@ func TestGetJSON_StatusClassification(t *testing.T) {
 		{http.StatusNotFound, domain.UpstreamClientError, false, 1},
 		{http.StatusUnauthorized, domain.UpstreamClientError, false, 1},
 		{http.StatusBadRequest, domain.UpstreamClientError, false, 1},
+		{http.StatusFound, domain.UpstreamClientError, false, 1}, // Location が無く、転送されずに返ったもの
 	}
 	for _, tt := range tests {
 		t.Run(http.StatusText(tt.status), func(t *testing.T) {

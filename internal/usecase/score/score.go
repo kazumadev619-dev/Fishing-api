@@ -142,11 +142,7 @@ func (u *ScoreUsecase) compute(ctx context.Context, q Query, scoreTime time.Time
 	g.Wait() //nolint:errcheck,gosec // 各 goroutine は error を返さず、失敗は変数に持つ
 
 	if weatherErr != nil {
-		// 応答とハンドラのログの理由は天気だけになるので、潮汐の上流の失敗（回数の上限など）をここで残す。
-		var ue *domain.UpstreamError
-		if errors.As(tideErr, &ue) {
-			slog.ErrorContext(ctx, "Tide request also failed", "errorType", ue.Kind, "statusCode", ue.StatusCode, "error", tideErr)
-		}
+		logHiddenTideError(ctx, tideErr)
 		return nil, fmt.Errorf("getting weather for score: %w", weatherErr)
 	}
 	if tideErr != nil {
@@ -160,6 +156,20 @@ func (u *ScoreUsecase) compute(ctx context.Context, q Query, scoreTime time.Time
 		}
 	}
 	return res, nil
+}
+
+// logHiddenTideError は、天気も失敗したときに潮汐の失敗をログに残す。応答とハンドラのログの理由は天気だけになるため。
+// 存在しない港は利用者が直せる失敗なので、ERROR にしない。
+func logHiddenTideError(ctx context.Context, err error) {
+	if err == nil || errors.Is(err, domain.ErrUnknownPort) {
+		return
+	}
+	attrs := []any{"error", err}
+	var ue *domain.UpstreamError
+	if errors.As(err, &ue) {
+		attrs = append(attrs, "errorType", ue.Kind, "statusCode", ue.StatusCode)
+	}
+	slog.ErrorContext(ctx, "Tide request also failed", attrs...)
 }
 
 func (u *ScoreUsecase) readCache(ctx context.Context, key string) *cachedScore {
