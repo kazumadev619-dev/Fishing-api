@@ -16,6 +16,8 @@ var (
 	// ErrUpstreamInvalidShape は、外部 API の応答が JSON だが、必須の項目が無いか型が違うときのエラー（ADR-014 の4節）。
 	// UpstreamError にしないので、ハンドラは分類できないエラーとして 500 にする。
 	ErrUpstreamInvalidShape = errors.New("upstream response has an invalid shape")
+	// ErrUnknownPort は、潮汐のサービスに無い港を指定されたときのエラー。ハンドラは 422 にする。
+	ErrUnknownPort = errors.New("unknown port")
 )
 
 // UpstreamErrorKind は外部 API の失敗の種別。値は Next の ApiErrorType と同じ文字列で、応答の code に出る。

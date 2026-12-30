@@ -2,12 +2,14 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 	"github.com/kazumadev619-dev/fishing-api/internal/interface/openapi"
 	"github.com/kazumadev619-dev/fishing-api/internal/usecase/score"
 	"github.com/kazumadev619-dev/fishing-api/pkg/validator"
@@ -80,6 +82,9 @@ func (h *ScoreHandler) GetScores(ctx context.Context, req openapi.GetScoresReque
 }
 
 func (h *ScoreHandler) handleError(ctx context.Context, path string, err error) openapi.GetScoresResponseObject {
+	if errors.Is(err, domain.ErrUnknownPort) {
+		return unknownPort(ctx, path)
+	}
 	if status, resp, ok := classifyError(ctx, path, err); ok {
 		switch status {
 		case http.StatusServiceUnavailable:
