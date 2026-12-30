@@ -273,6 +273,15 @@ func TestMapsClient_返す最後の件が欠けた応答は500の側(t *testing.
 	assertInvalidShape(t, err)
 }
 
+func TestMapsClient_ZERO_RESULTSでも返す件が欠けた応答は500の側(t *testing.T) {
+	_, err := searchMaps(t, geocodeWith(t, func(m map[string]any) {
+		m["status"] = "ZERO_RESULTS"
+		breakField(m, []string{"results", "1", "place_id"}, true)
+	}), 2)
+
+	assertInvalidShape(t, err)
+}
+
 func TestMapsClient_通す応答(t *testing.T) {
 	tests := []struct {
 		name  string
