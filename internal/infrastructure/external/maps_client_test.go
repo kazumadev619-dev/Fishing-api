@@ -49,7 +49,7 @@ func TestMapsClient_SearchLocations(t *testing.T) {
 	assert.Empty(t, empty)
 }
 
-// 分類は Next の src/lib/googleMapsClient.ts の createGeocodingApiError と同じ。
+// 200 の本文の status で来る失敗。どれもやり直さず、ログで見分けられるよう status の名前をエラー文に残す。
 func TestMapsClient_StatusErrors(t *testing.T) {
 	tests := []struct {
 		status    string
@@ -59,6 +59,7 @@ func TestMapsClient_StatusErrors(t *testing.T) {
 		{"OVER_QUERY_LIMIT", domain.UpstreamRateLimited, false},
 		{"REQUEST_DENIED", domain.UpstreamClientError, false},
 		{"INVALID_REQUEST", domain.UpstreamClientError, false},
+		{"OVER_DAILY_LIMIT", domain.UpstreamClientError, false},
 		{"UNKNOWN_ERROR", domain.UpstreamServerError, true},
 	}
 	for _, tt := range tests {
@@ -68,6 +69,8 @@ func TestMapsClient_StatusErrors(t *testing.T) {
 			require.ErrorAs(t, err, &ue)
 			assert.Equal(t, tt.kind, ue.Kind)
 			assert.Equal(t, tt.retryable, ue.Retryable)
+			assert.ErrorContains(t, err, "maps API: ")
+			assert.ErrorContains(t, err, "geocoding status "+tt.status)
 		})
 	}
 }

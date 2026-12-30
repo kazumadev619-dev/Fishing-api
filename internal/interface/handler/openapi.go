@@ -96,22 +96,26 @@ func requestContext(ctx context.Context) (context.Context, string) {
 }
 
 func weatherStatusFromClassified(status int, resp openapi.ErrorResponse) openapi.GetWeatherResponseObject {
+	if status != http.StatusServiceUnavailable {
+		f := false
+		resp.Success = &f
+	}
 	switch status {
+	case http.StatusInternalServerError:
+		return openapi.GetWeather500JSONResponse(resp)
 	case http.StatusServiceUnavailable:
 		return openapi.GetWeather503JSONResponse(resp)
 	case http.StatusGatewayTimeout:
-		f := false
-		resp.Success = &f
 		return openapi.GetWeather504JSONResponse(resp)
 	default:
-		f := false
-		resp.Success = &f
 		return openapi.GetWeather502JSONResponse(resp)
 	}
 }
 
 func tideStatusFromClassified(status int, resp openapi.ErrorResponse) openapi.GetTideResponseObject {
 	switch status {
+	case http.StatusInternalServerError:
+		return openapi.GetTide500JSONResponse(resp)
 	case http.StatusServiceUnavailable:
 		return openapi.GetTide503JSONResponse(resp)
 	case http.StatusGatewayTimeout:

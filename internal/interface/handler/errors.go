@@ -23,7 +23,8 @@ var upstreamMessages = map[domain.UpstreamErrorKind]string{
 }
 
 // classifyError は「異常なエラー」を HTTP ステータスと ErrorResponse に分類する。
-// 上流の失敗は 502、上流のタイムアウトは 504、DB の接続の失敗は 503（Next の docs/reference/api-error-handling.md）。
+// 上流の失敗は 502、上流のタイムアウトは 504、上流の回数の上限と DB の接続の失敗は 503、
+// 上流に API キーや送り方を断られたときは 500（ADR-014 の4節）。
 // 分類できないエラーは ok=false を返す。
 func classifyError(ctx context.Context, path string, err error) (status int, resp openapi.ErrorResponse, ok bool) {
 	var ue *domain.UpstreamError
@@ -31,9 +32,15 @@ func classifyError(ctx context.Context, path string, err error) (status int, res
 	case errors.As(err, &ue):
 		slog.ErrorContext(ctx, "API request failed",
 			"path", path, "errorType", ue.Kind, "statusCode", ue.StatusCode, "retryable", ue.Retryable, "error", err)
-		status = http.StatusBadGateway
-		if ue.Kind == domain.UpstreamTimeout {
+		switch ue.Kind {
+		case domain.UpstreamTimeout:
 			status = http.StatusGatewayTimeout
+		case domain.UpstreamRateLimited:
+			status = http.StatusServiceUnavailable
+		case domain.UpstreamClientError:
+			status = http.StatusInternalServerError
+		default:
+			status = http.StatusBadGateway
 		}
 		code := openapi.ErrorCode(ue.Kind)
 		retryable := ue.Retryable

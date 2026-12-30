@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -141,6 +142,11 @@ func (u *ScoreUsecase) compute(ctx context.Context, q Query, scoreTime time.Time
 	g.Wait() //nolint:errcheck,gosec // 各 goroutine は error を返さず、失敗は変数に持つ
 
 	if weatherErr != nil {
+		// 応答とハンドラのログの理由は天気だけになるので、潮汐の上流の失敗（回数の上限など）をここで残す。
+		var ue *domain.UpstreamError
+		if errors.As(tideErr, &ue) {
+			slog.ErrorContext(ctx, "Tide request also failed", "errorType", ue.Kind, "statusCode", ue.StatusCode, "error", tideErr)
+		}
 		return nil, fmt.Errorf("getting weather for score: %w", weatherErr)
 	}
 	if tideErr != nil {

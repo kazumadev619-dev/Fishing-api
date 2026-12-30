@@ -106,6 +106,7 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 		setupTide    func(m *MockTideUsecase)
 		setupScore   func(m *MockScoreUsecase)
 		ports        stubPortLister
+		search       stubSearcher
 		wantStatus   int
 		noToken      bool // 内部トークンのミドルウェアを通し、ヘッダー無しで呼ぶ
 	}{
@@ -118,6 +119,10 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 		{name: "search 200", url: "/api/locations/search?q=ab", wantStatus: http.StatusOK},
 		{name: "search 400（q が無い）", url: "/api/locations/search", wantStatus: http.StatusBadRequest},
 		{name: "search 401", url: "/api/locations/search?q=ab", noToken: true, wantStatus: http.StatusUnauthorized},
+		{
+			name: "search 503（上流の回数の上限）", url: "/api/locations/search?q=ab", wantStatus: http.StatusServiceUnavailable,
+			search: stubSearcher{err: &domain.UpstreamError{Kind: domain.UpstreamRateLimited, StatusCode: 429}},
+		},
 		{name: "ports 401", url: "/api/ports", noToken: true, wantStatus: http.StatusUnauthorized},
 		{name: "ports 500", url: "/api/ports", ports: stubPortLister{err: errors.New("boom")}, wantStatus: http.StatusInternalServerError},
 		{name: "ports 503", url: "/api/ports", ports: stubPortLister{err: domain.ErrDBUnavailable}, wantStatus: http.StatusServiceUnavailable},
@@ -315,7 +320,7 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			url:  "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27",
 			setupTide: func(m *MockTideUsecase) {
 				m.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "week").
-					Return(nil, false, &domain.UpstreamError{Kind: domain.UpstreamClientError, StatusCode: 400, Retryable: false})
+					Return(nil, false, &domain.UpstreamError{Kind: domain.UpstreamServerError, StatusCode: 503, Retryable: true})
 			},
 			wantStatus: http.StatusBadGateway,
 		},
@@ -361,7 +366,7 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 			if tt.noToken {
 				routes = r.Group("", middleware.InternalToken("test-internal-token-secret-32byte"))
 			}
-			RegisterOpenAPI(routes, NewWeatherHandler(mw), th, sh, NewPortHandler(&tt.ports), NewLocationHandler(&stubSearcher{}))
+			RegisterOpenAPI(routes, NewWeatherHandler(mw), th, sh, NewPortHandler(&tt.ports), NewLocationHandler(&tt.search))
 
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, tt.url, nil)
 			w := httptest.NewRecorder()

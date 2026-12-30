@@ -1,8 +1,11 @@
 package score
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -250,6 +253,42 @@ func TestGetScore_PartialFailures(t *testing.T) {
 				assert.True(t, td.done.Load(), "潮汐の完了まで待つ")
 				assert.Empty(t, cache.m, "失敗はスコアのキャッシュに載せない")
 			})
+		})
+	}
+}
+
+// 両方失敗すると応答の理由は天気になるので、潮汐の回数の上限をここで残さないと、どこにも出ない。
+func TestGetScore_両方失敗なら潮汐の上流の失敗もログに残す(t *testing.T) {
+	limited := &domain.UpstreamError{Kind: domain.UpstreamRateLimited, StatusCode: 429, Err: errors.New("tide-detail")}
+	weatherErr := &domain.UpstreamError{Kind: domain.UpstreamServerError, StatusCode: 500}
+	for _, tt := range []struct {
+		name       string
+		wErr, tErr error
+		want       bool
+	}{
+		{"両方失敗", weatherErr, limited, true},
+		{"潮汐だけの失敗はハンドラが残す", nil, limited, false},
+		{"存在しない港は上流の失敗ではない", weatherErr, domain.ErrUnknownPort, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := &bytes.Buffer{}
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			_, err := newUC(&fakeWeather{err: tt.wErr}, &fakeTide{err: tt.tErr}, newMemCache(), time.Minute).GetScore(t.Context(), today)
+
+			require.Error(t, err)
+			if !tt.want {
+				assert.Empty(t, logs.String())
+				return
+			}
+			var line map[string]any
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &line), "ログは1行だけ")
+			assert.Equal(t, "ERROR", line["level"])
+			assert.Equal(t, "RATE_LIMITED", line["errorType"])
+			assert.InDelta(t, 429, line["statusCode"], 0)
+			assert.Contains(t, line["error"], "tide-detail")
 		})
 	}
 }

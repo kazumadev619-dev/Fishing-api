@@ -87,6 +87,8 @@ func (h *ScoreHandler) handleError(ctx context.Context, path string, err error) 
 	}
 	if status, resp, ok := classifyError(ctx, path, err); ok {
 		switch status {
+		case http.StatusInternalServerError:
+			return openapi.GetScores500JSONResponse(resp)
 		case http.StatusServiceUnavailable:
 			return openapi.GetScores503JSONResponse(resp)
 		case http.StatusGatewayTimeout:
