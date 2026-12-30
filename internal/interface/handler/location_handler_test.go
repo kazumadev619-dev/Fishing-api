@@ -116,29 +116,30 @@ func TestLocationHandler_QueryLength(t *testing.T) {
 func TestLocationHandler_BadRequest(t *testing.T) {
 	const tooShort, tooLong = "Search query must be at least 2 characters", "Search query must be less than 200 characters"
 	const badChar, badLimit = "Search query contains invalid characters", "Invalid limit parameter. Must be a positive number."
-	for raw, want := range map[string]string{
-		"":                               "Missing required parameter: q",
-		"?q=":                            "Missing required parameter: q",
-		"?q=a":                           tooShort,
-		"?q=%E6%B5%B7":                   tooShort,
-		"?q=" + strings.Repeat("a", 201): tooLong,
-		"?q=" + url.QueryEscape(strings.Repeat("𠮷", 101)): tooLong,
-		"?q=ab%00":         badChar,
-		"?q=ab%0A":         badChar,
-		"?q=ab%7F":         badChar,
-		"?q=ab&limit=abc":  badLimit,
-		"?q=ab&limit=-1":   badLimit,
-		"?q=ab&limit=%2B1": badLimit,
-		"?q=ab&limit=0":    "Limit must be at least 1",
-	} {
-		name := raw
-		if name == "" {
-			name = "empty"
-		}
-		t.Run(name, func(t *testing.T) {
-			w := serveSearch(t, &stubSearcher{}, raw)
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"qなし", "", "Missing required parameter: q"},
+		{"qが空", "?q=", "Missing required parameter: q"},
+		{"ASCII1文字", "?q=a", tooShort},
+		{"日本語1文字", "?q=%E6%B5%B7", tooShort},
+		{"ASCII201文字", "?q=" + strings.Repeat("a", 201), tooLong},
+		{"サロゲートペア101文字", "?q=" + url.QueryEscape(strings.Repeat("𠮷", 101)), tooLong},
+		{"NUL文字", "?q=ab%00", badChar},
+		{"改行文字", "?q=ab%0A", badChar},
+		{"DEL文字", "?q=ab%7F", badChar},
+		{"limit非数字", "?q=ab&limit=abc", badLimit},
+		{"limit負数", "?q=ab&limit=-1", badLimit},
+		{"limit符号付き", "?q=ab&limit=%2B1", badLimit},
+		{"limit0", "?q=ab&limit=0", "Limit must be at least 1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := serveSearch(t, &stubSearcher{}, tt.raw)
 			assert.Equal(t, http.StatusBadRequest, w.Code)
-			body, err := json.Marshal(map[string]any{"error": want, "status": 400})
+			body, err := json.Marshal(map[string]any{"error": tt.want, "status": 400})
 			require.NoError(t, err)
 			assert.JSONEq(t, string(body), w.Body.String())
 		})

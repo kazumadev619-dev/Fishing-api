@@ -302,8 +302,13 @@ func TestDocsの地図のリンク先は実在する(t *testing.T) {
 	}
 }
 
-// テーブル駆動テストのループは必ず t.Run でサブテストにする。
-// 1 回の実行結果に対して複数項目をアサートするだけのループは対象にしない。
+// t.Run の使い分け基準:
+//   - 複数ケースをループで回すテーブル駆動テストは t.Run でサブテストにする（失敗ケースの特定・個別実行・t.Cleanup 隔離のため）。
+//   - 関連する小テスト（3〜5 件）は t.Run でグルーピングしてよい。
+//   - 独立した単発テストや長い統合テストはトップレベル func Test... のままにする。
+//
+// この検査の対象は []struct{...}・map[string]...・tests/cases 変数のループ。
+// []string などのプリミティブスライスは、1 回の実行結果に対して複数項目をアサートするループで誤検知するため対象外。
 func Testテーブル駆動テストはtRunを使う(t *testing.T) {
 	fset := token.NewFileSet()
 	checked := 0
@@ -319,10 +324,6 @@ func Testテーブル駆動テストはtRunを使う(t *testing.T) {
 			}
 			tables := tableVars(fn.Body)
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				// すでに t.Run の内側に入ったループは対象にしない
-				if isTRunCall(n) {
-					return false
-				}
 				rs, ok := n.(*ast.RangeStmt)
 				if !ok || !isTableRange(rs.X, tables) {
 					return true
@@ -383,13 +384,4 @@ func isTableLiteral(expr ast.Expr) bool {
 		return ok && k.Name == "string"
 	}
 	return false
-}
-
-func isTRunCall(n ast.Node) bool {
-	call, ok := n.(*ast.CallExpr)
-	if !ok {
-		return false
-	}
-	sel, ok := call.Fun.(*ast.SelectorExpr)
-	return ok && sel.Sel.Name == "Run"
 }

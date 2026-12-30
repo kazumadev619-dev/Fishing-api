@@ -262,6 +262,8 @@ func TestExplain(t *testing.T) {
 	assert.Equal(t, "非常に悪い条件です。釣りをお勧めできません。\n最も良い条件は天気です。\n本日は中潮です（月齢：NaN）。\n風が強いため注意が必要です。", got)
 
 	for rank, msg := range rankMessages {
-		assert.Contains(t, explain(rank, entity.ScoreComponentTime, weatherOf(0, "", 0), &entity.TideData{}, at(6, 30)), msg)
+		t.Run(string(rank), func(t *testing.T) {
+			assert.Contains(t, explain(rank, entity.ScoreComponentTime, weatherOf(0, "", 0), &entity.TideData{}, at(6, 30)), msg)
+		})
 	}
 }
