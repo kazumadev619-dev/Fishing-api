@@ -102,19 +102,25 @@ func TestFilterRoutes(t *testing.T) {
 
 func TestCheckBase(t *testing.T) {
 	for _, ok := range []string{"http://localhost:3000", "http://127.0.0.1:8080", "http://[::1]:8080"} {
-		require.NoError(t, checkBase(ok, false), ok)
+		t.Run("ok/"+ok, func(t *testing.T) {
+			require.NoError(t, checkBase(ok, false))
+		})
 	}
 	for _, ng := range []string{"https://example.com", "http://192.168.1.5:3000", "http://localhost.evil.com", "ftp://localhost", "localhost:3000"} {
-		assert.Error(t, checkBase(ng, false), ng)
+		t.Run("ng/"+ng, func(t *testing.T) {
+			assert.Error(t, checkBase(ng, false))
+		})
 	}
 	assert.NoError(t, checkBase("http://192.168.1.5:3000", true))
 }
 
 func TestValidate_RejectsSecretHeaders(t *testing.T) {
 	for _, h := range []string{"x-internal-token", "Authorization", "Cookie", "Set-Cookie"} {
-		cfg := testConfig()
-		cfg.Headers = []string{h}
-		assert.Error(t, cfg.validate(), h)
+		t.Run(h, func(t *testing.T) {
+			cfg := testConfig()
+			cfg.Headers = []string{h}
+			assert.Error(t, cfg.validate())
+		})
 	}
 	require.NoError(t, testConfig().validate())
 }
@@ -251,10 +257,12 @@ func TestRun_EmptyTokenEnvIsAnError(t *testing.T) {
 	cfgPath := t.TempDir() + "/c.json"
 	require.NoError(t, os.WriteFile(cfgPath, []byte(`{"cases":[{"name":"n","route":"tide","path":"/p"}]}`), 0o600))
 	t.Setenv("RESPCOMPARE_EMPTY", "")
-	var out, errOut strings.Builder
 	for _, name := range []string{"RESPCOMPARE_EMPTY", "RESPCOMPARE_UNSET_XYZ"} {
-		assert.Equal(t, 2, run([]string{"-config", cfgPath, "-next", a.URL, "-go", a.URL, "-go-token-env", name}, &out, &errOut), name)
-		assert.Contains(t, errOut.String(), name)
+		t.Run(name, func(t *testing.T) {
+			var out, errOut strings.Builder
+			assert.Equal(t, 2, run([]string{"-config", cfgPath, "-next", a.URL, "-go", a.URL, "-go-token-env", name}, &out, &errOut))
+			assert.Contains(t, errOut.String(), name)
+			assert.Empty(t, out.String())
+		})
 	}
-	assert.Empty(t, out.String())
 }

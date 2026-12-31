@@ -220,18 +220,20 @@ func TestWrite_RetryAfter(t *testing.T) {
 // w.Header() は送ったあとの変更も見えてしまうので、実際に送られた w.Result() を比べる。
 func TestWrite_種類ごとに送るヘッダー(t *testing.T) {
 	for k := range table {
-		want := http.Header{"Content-Type": {"application/problem+json"}}
-		switch k {
-		case RateLimited, UpstreamRateLimited, DBUnavailable:
-			want.Set("Retry-After", "1")
-		case InternalTokenMismatch:
-			want.Set("WWW-Authenticate", `InternalToken realm="fishing-api"`)
-		default:
-		}
+		t.Run(fmt.Sprintf("kind=%d", k), func(t *testing.T) {
+			want := http.Header{"Content-Type": {"application/problem+json"}}
+			switch k {
+			case RateLimited, UpstreamRateLimited, DBUnavailable:
+				want.Set("Retry-After", "1")
+			case InternalTokenMismatch:
+				want.Set("WWW-Authenticate", `InternalToken realm="fishing-api"`)
+			default:
+			}
 
-		w := write(t, (&Problem{kind: k}).WithRetryAfter(time.Second))
+			w := write(t, (&Problem{kind: k}).WithRetryAfter(time.Second))
 
-		assert.Equal(t, want, w.Result().Header, "kind %d", k)
+			assert.Equal(t, want, w.Result().Header)
+		})
 	}
 }
 

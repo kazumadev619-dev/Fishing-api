@@ -216,7 +216,9 @@ func TestRoutes_存在しない港のinstanceはtrace_id(t *testing.T) {
 		"潮汐": serveTideContext(ctx, tide, testNow, "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27"),
 		"点数": serveScoresContext(ctx, scores, scoresURL),
 	} {
-		assert.Contains(t, w.Body.String(), `"instance":"/errors/`+traceID.String()+`"`, name)
+		t.Run(name, func(t *testing.T) {
+			assert.Contains(t, w.Body.String(), `"instance":"/errors/`+traceID.String()+`"`)
+		})
 	}
 	tide.AssertExpectations(t)
 	scores.AssertExpectations(t)
