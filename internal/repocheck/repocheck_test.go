@@ -301,3 +301,89 @@ func TestDocsの地図のリンク先は実在する(t *testing.T) {
 		assert.NoError(t, err, "docs/README.md のリンク先が無い: %s", m[1])
 	}
 }
+
+// t.Run の使い分け基準:
+//   - 複数ケースをループで回すテーブル駆動テストは t.Run でサブテストにする（失敗ケースの特定・個別実行・t.Cleanup 隔離のため）。
+//   - 関連する小テスト（3〜5 件）は t.Run でグルーピングしてよい。
+//   - 独立した単発テストや長い統合テストはトップレベル func Test... のままにする。
+//
+// 検知するのは、[]struct{...}・map[string]... を直接か関数内で代入した変数で回すループと、変数名が tests/cases のループ（型は問わない）。
+// 1 回の結果を確かめるだけのループでも、これに当たれば検知する。
+// ほかの表（[]string などのスライス、パッケージ変数や var の表、名前付きの型の表、キーが string 以外の map）と、
+// 表のループの中にある表のループは検知しない。[]string は 1 回の結果を確かめるループが多く、誤検知するため。
+func Testテーブル駆動テストはtRunを使う(t *testing.T) {
+	fset := token.NewFileSet()
+	checked := 0
+	for _, path := range goFiles(t) {
+		if !strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file := parse(t, fset, path)
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil || !strings.HasPrefix(fn.Name.Name, "Test") {
+				continue
+			}
+			tables := tableVars(fn.Body)
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				rs, ok := n.(*ast.RangeStmt)
+				if !ok || !isTableRange(rs.X, tables) {
+					return true
+				}
+				checked++
+				if len(selectorCalls(rs.Body, "Run")) == 0 {
+					t.Errorf("%s: %s のテーブル駆動ループは t.Run でサブテストにする", fset.Position(rs.Pos()), fn.Name.Name)
+				}
+				return false
+			})
+		}
+	}
+	require.Positive(t, checked, "検査対象が無いと素通りする")
+}
+
+// tableVars は、関数内でテストテーブル（[]struct{...} または map[string]...）が代入された変数名を集める。
+func tableVars(body *ast.BlockStmt) map[string]bool {
+	vars := map[string]bool{"tests": true, "cases": true}
+	ast.Inspect(body, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok || len(assign.Lhs) != len(assign.Rhs) {
+			return true
+		}
+		for i, rhs := range assign.Rhs {
+			lhs, ok := assign.Lhs[i].(*ast.Ident)
+			if ok && isTableLiteral(rhs) {
+				vars[lhs.Name] = true
+			}
+		}
+		return true
+	})
+	return vars
+}
+
+func isTableRange(x ast.Expr, tables map[string]bool) bool {
+	if isTableLiteral(x) {
+		return true
+	}
+	if ident, ok := x.(*ast.Ident); ok {
+		return tables[ident.Name]
+	}
+	return false
+}
+
+// isTableLiteral は要素を持つ []struct{...}{...} または map[string]...{...} の複合リテラルかを返す。
+// 空の map[string]...{} は集計用の作業変数なので対象にしない。
+func isTableLiteral(expr ast.Expr) bool {
+	lit, ok := expr.(*ast.CompositeLit)
+	if !ok || len(lit.Elts) == 0 {
+		return false
+	}
+	switch typ := lit.Type.(type) {
+	case *ast.ArrayType:
+		_, ok := typ.Elt.(*ast.StructType)
+		return ok
+	case *ast.MapType:
+		k, ok := typ.Key.(*ast.Ident)
+		return ok && k.Name == "string"
+	}
+	return false
+}
