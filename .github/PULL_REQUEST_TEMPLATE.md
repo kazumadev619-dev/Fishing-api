@@ -1,6 +1,6 @@
 <!--
 本文は短く書く。形は https://github.com/kazumadev619-dev/FishingConditionsApp/blob/develop/docs/guides/pr-description.md
-リンク先の testing-policy と mutate.py の決まりは FishingConditionsApp だけのもので、ここでは使わない。
+リンク先の testing-policy は FishingConditionsApp だけのもので、ここでは使わない。変異テストは mutation-test の skill（.agents/skills/mutation-test/SKILL.md）を使う。
 
 *.md と docs/ の png のほかを変える PR（依存更新の bot は除く）では、テスト項目・テストで保証していること・変異テストの結果の欄が無いか空だと、CI の「PR body」が落ちる。テスト項目とテストで保証していることは要約でよい（変異テストは欄の説明を見る）。
 書くことが無い欄には「対象外（理由）」と書き、「理由」を実際の理由に置き換える。
