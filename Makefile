@@ -21,14 +21,16 @@ cover:
 	@COV=$$(go tool cover -func=coverage.filtered.out | tail -1 | awk '{print $$3}' | tr -d %); \
 		awk -v c="$$COV" 'BEGIN{exit !(c+0<80)}' && { echo "coverage $$COV% < 80%"; exit 1; } || echo "coverage $$COV% OK (>= 80%)"
 
-# mutate: 変更パッケージ限定で gremlins による自動ミューテーションテストを実行する。
-# 例: make mutate PKG=./internal/usecase/...
-PKG ?= ./internal/...
+# mutate: 変更パッケージ限定で gomagi による自動ミューテーションテストを実行する。
+# testcontainers-go を起動する db/cache と生成コード（db/generated）は既定対象から除外する。
+# 例: make mutate PKG=./internal/usecase/score/...
+GOMAGI_VERSION := v0.11.1
+PKG ?= ./internal/domain/... ./internal/usecase/... ./internal/interface/... ./internal/infrastructure/external/...
 mutate:
-	@if command -v gremlins >/dev/null 2>&1; then \
-		gremlins unleash $(PKG); \
+	@if command -v gomagi >/dev/null 2>&1; then \
+		gomagi run --include-mutators remove-calls,zero-returns,force-conditions $(PKG); \
 	else \
-		go run github.com/go-gremlins/gremlins/cmd/gremlins@latest unleash $(PKG); \
+		go run github.com/nao1215/gomagi/cmd/gomagi@$(GOMAGI_VERSION) run --include-mutators remove-calls,zero-returns,force-conditions $(PKG); \
 	fi
 
 lint:
