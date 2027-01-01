@@ -79,9 +79,9 @@ func newRouter(cfg *config.Config, db *sql.DB, cacheClient *cache.CacheClient) (
 	portRepo := infradb.NewPortRepository(db)
 
 	// External clients
-	weatherClient := external.NewWeatherClient(cfg.External.OpenWeatherAPIKey)
-	tideClient := external.NewTideClient()
-	mapsClient := external.NewMapsClient(cfg.External.GoogleMapsAPIKey)
+	weatherClient := external.NewWeatherClient(cfg.External.OpenWeatherAPIKey, cfg.External.UpstreamBaseURL)
+	tideClient := external.NewTideClient(cfg.External.UpstreamBaseURL)
+	mapsClient := external.NewMapsClient(cfg.External.GoogleMapsAPIKey, cfg.External.UpstreamBaseURL)
 	emailClient := email.NewEmailClient(cfg.Email.ResendAPIKey, cfg.Email.FromAddress)
 
 	// Usecases
