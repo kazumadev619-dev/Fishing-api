@@ -25,13 +25,13 @@ type UpstreamErrorKind string
 
 const (
 	UpstreamTimeout      UpstreamErrorKind = "TIMEOUT"
-	UpstreamRateLimited  UpstreamErrorKind = "RATE_LIMITED"
+	UpstreamRateLimited  UpstreamErrorKind = "RATE_LIMITED" // 回数の上限（1分・1日）。時間がたてば直る
 	UpstreamServerError  UpstreamErrorKind = "SERVER_ERROR"
-	UpstreamClientError  UpstreamErrorKind = "CLIENT_ERROR"
+	UpstreamClientError  UpstreamErrorKind = "CLIENT_ERROR" // API キーや送り方を断られた。開発者の対応が要る
 	UpstreamNetworkError UpstreamErrorKind = "NETWORK_ERROR"
 )
 
-// UpstreamError は外部 API の失敗。ハンドラはタイムアウトを 504、それ以外を 502 にする。
+// UpstreamError は外部 API の失敗。ハンドラはタイムアウトを 504、回数の上限を 503、API キーや送り方を断られたときを 500、それ以外を 502 にする。
 // Err には上流の本文などが入りうるので、応答には出さずログにだけ残す。
 type UpstreamError struct {
 	Kind       UpstreamErrorKind

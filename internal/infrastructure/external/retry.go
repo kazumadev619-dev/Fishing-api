@@ -138,7 +138,7 @@ func (f *fetcher) attempt(ctx context.Context, rawURL string) ([]byte, error) {
 	}
 }
 
-// classifyStatus は Next の createApiError と同じ分け方。200 番台は nil。やり直すかどうかは Next と違い、408 を対象にしない（retryableStatuses）。
+// classifyStatus は Next の createApiError と同じ分け方。200 番台は nil。Next と違い、408 は故障に入れ、やり直さない（retryableStatuses）。
 // 本文の先頭は原因を追えるよう Err に残す（ログにだけ出る。応答には出ない）。
 func classifyStatus(status int, body []byte, u *url.URL) error {
 	if status >= 200 && status < 300 {
@@ -157,7 +157,7 @@ func classifyStatus(status int, body []byte, u *url.URL) error {
 	switch {
 	case status == http.StatusTooManyRequests:
 		e.Kind = domain.UpstreamRateLimited
-	case status < 500:
+	case status < 500 && status != http.StatusRequestTimeout: // 408 は待てば直りうるので、断られたことにしない
 		e.Kind = domain.UpstreamClientError
 	default:
 		e.Kind = domain.UpstreamServerError

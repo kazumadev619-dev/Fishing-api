@@ -128,11 +128,12 @@ func (c *MapsClient) SearchLocations(ctx context.Context, query string, limit in
 }
 
 // geocodeError は Geocoding の status を分類する（Next の createGeocodingApiError と同じ）。
+// OVER_QUERY_LIMIT と OVER_DAILY_LIMIT は、回数の上限のほか、キーや課金の誤りでも返り、status では見分けられない（https://developers.google.com/maps/faq）。
 // error_message は検索語を含みうるので、読まない。
 func geocodeError(status string) *domain.UpstreamError {
 	err := fmt.Errorf("geocoding status %s", status)
 	switch status {
-	case "OVER_QUERY_LIMIT":
+	case "OVER_QUERY_LIMIT", "OVER_DAILY_LIMIT":
 		return &domain.UpstreamError{Kind: domain.UpstreamRateLimited, Err: err}
 	case "REQUEST_DENIED", "INVALID_REQUEST":
 		return &domain.UpstreamError{Kind: domain.UpstreamClientError, Err: err}

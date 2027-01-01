@@ -107,10 +107,16 @@ func (h *LocationHandler) SearchLocations(ctx context.Context, req openapi.Searc
 
 func searchError(ctx context.Context, path string, err error) openapi.SearchLocationsResponseObject {
 	if status, resp, ok := classifyError(ctx, path, err); ok {
-		if status == http.StatusGatewayTimeout {
+		switch status {
+		case http.StatusInternalServerError:
+			return openapi.SearchLocations500JSONResponse(resp)
+		case http.StatusServiceUnavailable:
+			return openapi.SearchLocations503JSONResponse(resp)
+		case http.StatusGatewayTimeout:
 			return openapi.SearchLocations504JSONResponse(resp)
+		default:
+			return openapi.SearchLocations502JSONResponse(resp)
 		}
-		return openapi.SearchLocations502JSONResponse(resp)
 	}
 	slog.ErrorContext(ctx, "Location search API error", "error", err)
 	status := http.StatusInternalServerError
