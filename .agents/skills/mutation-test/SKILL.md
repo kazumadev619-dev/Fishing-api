@@ -1,6 +1,6 @@
 ---
 name: mutation-test
-description: Go のテストや CI のガード（ワークフローの run:、scripts/）を書いた・直したとき、またはレビューで「このテストは退行を本当に検知できるか」を確かめるときに使う。変異テスト、mutation testing、gremlins、実装を壊して落ちることを確かめる、テストが素通りしていないか、といった場面。
+description: Go のテストや CI のガード（ワークフローの run:、scripts/）を書いた・直したとき、またはレビューで「このテストは退行を本当に検知できるか」を確かめるときに使う。変異テスト、mutation testing、gomagi、実装を壊して落ちることを確かめる、テストが素通りしていないか、といった場面。
 ---
 
 # mutation-test
@@ -13,10 +13,10 @@ description: Go のテストや CI のガード（ワークフローの run:、s
 
 1. PR ごとに、守る約束を決めて、そこを狙って壊す。
 2. コードを書いた AI とは別の AI が守る約束と差分だけを見て、壊し方を2〜3件足す。
-3. 潮汐・天気とセキュリティの Go のコードを変えたときは、下の gremlins でも壊す。
-4. 結果は PR 本文の「変異テストの結果」に書く。`SURVIVED`（gremlins では `LIVED`）のうち、動きが変わらないなどで残すものは、理由も書く。
+3. Go のコードを変えたら、変えたパッケージを `make mutate PKG=<パッケージ>` でも壊す。
+4. 生き残った変異（`mutate.py` の `SURVIVED`、`make mutate` の `LIVED` と `NOT COVERED`）は全部見て、テストを足すか、残す理由を PR に書く。結果は PR 本文の「変異テストの結果」に書く。
 
-CI では止めない。点数を目標にせず、残った変異の中身を読んでテストを足す。
+CI では止めない。点数は目標にしない。
 
 ## mutate.py
 
@@ -53,21 +53,11 @@ python3 .agents/skills/mutation-test/mutate.py extract-step .github/workflows/ch
 - `env:` の値は抜き出されないので、`command` の中で渡す
 - **`message_pattern` に、そのガードが出すエラーの文言を指定する。** 指定しないと、ガードが落としたのか前段が落ちたのか区別できない
 
-## gremlins
+## make mutate
 
-変えた行を自動で壊す。使うのは、潮汐・天気とセキュリティの、DB を使わない単体テストだけにする。
+Go のコードを gomagi で自動で壊す。使い方は `.agents/skills/test-review/SKILL.md` と `Makefile` の `mutate` を見る。
 
-```bash
-"$(go env GOPATH)/bin/gremlins" unleash --diff origin/main ./internal/usecase/tide ./internal/infrastructure/external
-```
-
-| 対象 | 渡してよいパッケージ |
-|---|---|
-| 潮汐・天気 | `./internal/usecase/tide`、`./internal/usecase/weather`、`./internal/usecase/score`、`./internal/infrastructure/external` |
-| セキュリティ | `./internal/interface/middleware`、`./internal/usecase/auth`、`./pkg/jwtutil` |
-
-- **`./...`、`./cmd/server`、`./cmd/migrate`、`./internal/infrastructure/cache`、`./internal/infrastructure/db` は渡さない。** testcontainers が動く。gremlins に `-short` は効かない
-- `--diff <git の ref>` で、変えた所の変異だけに絞る。対象外の変異は `SKIPPED` と出る
+DB と Redis のパッケージ（`internal/infrastructure/db`、`internal/infrastructure/cache`）は対象外なので、`mutate.py` で狙って壊す。
 
 ## 結果の読み方
 
