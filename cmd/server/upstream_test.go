@@ -1,10 +1,10 @@
 package main
 
 import (
+	"cmp"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +18,7 @@ import (
 	"github.com/kazumadev619-dev/fishing-api/internal/infrastructure/cache"
 )
 
-// guardedTransport は送り先を記録し、allow のほかには送らず 400（やり直しの無い失敗）を返す。
+// guardedTransport は送り先と API キーを記録し、allow のほかには送らず 400（やり直しの無い失敗）を返す。
 // 接続先の差し替えが壊れても、テストが本物の外部サービスにつながらないようにする。
 type guardedTransport struct {
 	base  http.RoundTripper
@@ -27,15 +27,15 @@ type guardedTransport struct {
 }
 
 func (g *guardedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	origin := r.URL.Scheme + "://" + r.URL.Host
-	g.sent = append(g.sent, origin+r.URL.Path)
+	origin, q := r.URL.Scheme+"://"+r.URL.Host, r.URL.Query()
+	g.sent = append(g.sent, origin+r.URL.Path+" "+q.Get("appid")+q.Get("key"))
 	if origin == g.allow {
 		return g.base.RoundTrip(r)
 	}
 	return &http.Response{StatusCode: http.StatusBadRequest, Body: io.NopCloser(strings.NewReader("{}")), Request: r}, nil
 }
 
-// 環境変数からルーターまでを通し、天気・潮汐・地図の要求がどこへ送られるかを確かめる。
+// 環境変数からルーターまでを通し、天気・潮汐・地図の要求がどこへ、どのキーで送られるかを確かめる。
 func TestUpstreamBaseURL(t *testing.T) {
 	const testdata = "../../internal/infrastructure/external/testdata/"
 	stub := http.NewServeMux()
@@ -51,54 +51,50 @@ func TestUpstreamBaseURL(t *testing.T) {
 	srv := httptest.NewServer(stub)
 	t.Cleanup(srv.Close)
 
-	routes := []struct{ name, target, production, path string }{
-		{"天気", "/api/weather?lat=35&lon=139&type=current", "https://api.openweathermap.org", "/data/2.5/weather"},
-		{"天気の予報", "/api/weather?lat=35&lon=139&type=forecast", "https://api.openweathermap.org", "/data/2.5/forecast"},
-		{"潮汐", "/api/conditions/tide?prefectureCode=13&portCode=2", "https://tide736.net", "/api/get_tide.php"},
-		{"地図", "/api/locations/search?q=shizuoka", "https://maps.googleapis.com", "/maps/api/geocode/json"},
+	routes := []struct{ name, target, production, path, key string }{
+		{"天気", "/api/weather?lat=35&lon=139&type=current", "https://api.openweathermap.org", "/data/2.5/weather", "test-openweather"},
+		{"天気の予報", "/api/weather?lat=35&lon=139&type=forecast", "https://api.openweathermap.org", "/data/2.5/forecast", "test-openweather"},
+		{"潮汐", "/api/conditions/tide?prefectureCode=13&portCode=2", "https://tide736.net", "/api/get_tide.php", ""},
+		{"地図", "/api/locations/search?q=shizuoka", "https://maps.googleapis.com", "/maps/api/geocode/json", "test-google-maps"},
 	}
-	for _, route := range routes {
-		t.Run(route.name+"/未設定なら本番の URL", func(t *testing.T) {
-			_, sent := requestWithUpstream(t, "", route.target)
-			assert.Equal(t, []string{route.production + route.path}, sent)
+	for _, tt := range []struct{ name, baseURL string }{
+		{"未設定なら本番の URL", ""}, // config は空と未設定を区別しない
+		{"設定するとスタブに届く", srv.URL},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			setRunEnv(t, "postgres://unused", "0")
+			t.Setenv("UPSTREAM_BASE_URL", tt.baseURL)
+			guard := &guardedTransport{base: http.DefaultTransport, allow: tt.baseURL}
+			http.DefaultTransport = guard
+			t.Cleanup(func() { http.DefaultTransport = guard.base })
+
+			cfg, err := config.Load()
+			require.NoError(t, err)
+			cacheClient, err := cache.NewCacheClient(t.Context(), cfg.Redis.URL)
+			require.NoError(t, err)
+			r, err := newRouter(cfg, nil, cacheClient)
+			require.NoError(t, err)
+			token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+				"iss": "fishing-app", "aud": "fishing-api", "sub": uuid.NewString(), "exp": time.Now().Add(time.Minute).Unix(),
+			}).SignedString([]byte(cfg.InternalToken.Secret))
+			require.NoError(t, err)
+
+			for _, route := range routes {
+				t.Run(route.name, func(t *testing.T) {
+					guard.sent = nil
+					req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, route.target, nil)
+					req.Header.Set("X-Internal-Token", token)
+					w := httptest.NewRecorder()
+					r.ServeHTTP(w, req)
+
+					assert.Equal(t, []string{cmp.Or(tt.baseURL, route.production) + route.path + " " + route.key}, guard.sent)
+					if tt.baseURL != "" {
+						assert.Equal(t, http.StatusOK, w.Code)
+					}
+				})
+			}
 		})
-		t.Run(route.name+"/設定するとスタブに届く", func(t *testing.T) {
-			code, sent := requestWithUpstream(t, srv.URL, route.target)
-			assert.Equal(t, []string{srv.URL + route.path}, sent)
-			assert.Equal(t, http.StatusOK, code)
-		})
 	}
-}
-
-// requestWithUpstream は UPSTREAM_BASE_URL を baseURL（空なら未設定）にして target を呼び、応答のステータスと外部サービスへの送り先を返す。
-func requestWithUpstream(t *testing.T, baseURL, target string) (int, []string) {
-	t.Helper()
-	setRunEnv(t, "postgres://unused", "0")
-	t.Setenv("UPSTREAM_BASE_URL", baseURL)
-	if baseURL == "" {
-		require.NoError(t, os.Unsetenv("UPSTREAM_BASE_URL")) // 元の値は t.Setenv が戻す
-	}
-	guard := &guardedTransport{base: http.DefaultTransport, allow: baseURL}
-	http.DefaultTransport = guard
-	t.Cleanup(func() { http.DefaultTransport = guard.base })
-
-	cfg, err := config.Load()
-	require.NoError(t, err)
-	cacheClient, err := cache.NewCacheClient(t.Context(), cfg.Redis.URL)
-	require.NoError(t, err)
-	r, err := newRouter(cfg, nil, cacheClient)
-	require.NoError(t, err)
-
-	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"iss": "fishing-app", "aud": "fishing-api", "sub": uuid.NewString(), "exp": time.Now().Add(time.Minute).Unix(),
-	}).SignedString([]byte(cfg.InternalToken.Secret))
-	require.NoError(t, err)
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
-	req.Header.Set("X-Internal-Token", token)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, req)
-
-	return w.Code, guard.sent
 }
 
 func TestRun_StopsWithNonLoopbackUpstream(t *testing.T) {

@@ -42,6 +42,16 @@ type fetcher struct {
 	maxBody        int64
 }
 
+// newHTTPClient は、接続先を差し替えたとき（baseURL が空でないとき）だけリダイレクトに従わない。
+// 従うと、差し替え先が外へ転送したときに、API キー入りの URL が Referer で外へ送られる。
+func newHTTPClient(baseURL string) *http.Client {
+	c := &http.Client{}
+	if baseURL != "" {
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
+	return c
+}
+
 func newFetcher(c *http.Client) *fetcher {
 	traced := *c
 	traced.Transport = tracedTransport(c.Transport)

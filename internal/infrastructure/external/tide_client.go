@@ -24,7 +24,7 @@ type TideClient struct {
 
 // NewTideClient は baseURL につなぐクライアントを返す。空なら本番につなぐ。
 func NewTideClient(baseURL string) *TideClient {
-	return newTideClientWithHTTPClient(cmp.Or(baseURL, "https://tide736.net"), &http.Client{})
+	return newTideClientWithHTTPClient(cmp.Or(baseURL, "https://tide736.net"), newHTTPClient(baseURL))
 }
 
 func newTideClientWithHTTPClient(baseURL string, httpClient *http.Client) *TideClient {

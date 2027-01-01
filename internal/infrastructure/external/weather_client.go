@@ -22,7 +22,7 @@ type WeatherClient struct {
 
 // NewWeatherClient は baseURL につなぐクライアントを返す。空なら本番につなぐ。
 func NewWeatherClient(apiKey, baseURL string) *WeatherClient {
-	return newWeatherClientWithHTTPClient(apiKey, cmp.Or(baseURL, "https://api.openweathermap.org"), &http.Client{})
+	return newWeatherClientWithHTTPClient(apiKey, cmp.Or(baseURL, "https://api.openweathermap.org"), newHTTPClient(baseURL))
 }
 
 func newWeatherClientWithHTTPClient(apiKey, baseURL string, httpClient *http.Client) *WeatherClient {

@@ -95,6 +95,7 @@ func TestLoad_UpstreamBaseURL(t *testing.T) {
 		{"外のホスト", "http://example.com", false},
 		{"プライベート IP", "http://192.168.0.10:9000", false},
 		{"127.0.0.0/8 の外", "http://128.0.0.1:9000", false},
+		{"リンクローカル（クラウドのメタデータ）", "http://169.254.169.254", false},
 		{"全アドレス", "http://0.0.0.0:9000", false},
 		{"IPv6 の全アドレス", "http://[::]:9000", false},
 		{"IPv4 を埋め込んだ IPv6", "http://[::ffff:192.168.0.10]:9000", false},
