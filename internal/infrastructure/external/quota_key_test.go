@@ -36,18 +36,21 @@ func TestClients_回数の上限とキーの拒否(t *testing.T) {
 			return err
 		}},
 	}
-	kinds := map[int]domain.UpstreamErrorKind{
-		http.StatusTooManyRequests: domain.UpstreamRateLimited,
-		http.StatusUnauthorized:    domain.UpstreamClientError,
-		http.StatusForbidden:       domain.UpstreamClientError,
+	kinds := []struct {
+		status int
+		kind   domain.UpstreamErrorKind
+	}{
+		{http.StatusTooManyRequests, domain.UpstreamRateLimited},
+		{http.StatusUnauthorized, domain.UpstreamClientError},
+		{http.StatusForbidden, domain.UpstreamClientError},
 	}
 	for _, s := range services {
-		for status, kind := range kinds {
-			t.Run(s.name+" "+strconv.Itoa(status), func(t *testing.T) {
+		for _, k := range kinds {
+			t.Run(s.name+" "+strconv.Itoa(k.status), func(t *testing.T) {
 				var calls atomic.Int32
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					calls.Add(1)
-					w.WriteHeader(status)
+					w.WriteHeader(k.status)
 					_, _ = w.Write([]byte(`{"message":"key ` + sentinel + ` was refused"}`))
 				}))
 				defer srv.Close()
@@ -56,8 +59,8 @@ func TestClients_回数の上限とキーの拒否(t *testing.T) {
 
 				var ue *domain.UpstreamError
 				require.ErrorAs(t, err, &ue)
-				assert.Equal(t, kind, ue.Kind)
-				assert.Equal(t, status, ue.StatusCode)
+				assert.Equal(t, k.kind, ue.Kind)
+				assert.Equal(t, k.status, ue.StatusCode)
 				assert.False(t, ue.Retryable)
 				assert.Equal(t, int32(1), calls.Load())
 				assert.ErrorContains(t, err, s.name+": ")

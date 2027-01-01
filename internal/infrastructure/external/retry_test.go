@@ -304,6 +304,8 @@ func TestClients_DefaultResponseBodyLimit(t *testing.T) {
 		"tide":    NewTideClient().fetch,
 		"maps":    NewMapsClient(sentinel).fetch,
 	} {
-		assert.Equal(t, int64(maxResponseBody), f.maxBody, name)
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, int64(maxResponseBody), f.maxBody)
+		})
 	}
 }

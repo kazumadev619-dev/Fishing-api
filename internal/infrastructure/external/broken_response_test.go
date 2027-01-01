@@ -2,6 +2,7 @@ package external
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -166,30 +167,36 @@ func TestWeatherClient_必須の項目が欠けた応答は500の側(t *testing.
 }
 
 // breakField は path の項目を消すか null にする。配列の要素そのものは、消す代わりに空のオブジェクトにする。
+// path の書き間違いは、何も壊さずにテストが通らないように panic にする。
 func breakField(m map[string]any, path []string, remove bool) {
 	var cur any = m
-	for _, k := range path[:len(path)-1] {
-		if s, ok := cur.([]any); ok {
-			i, _ := strconv.Atoi(k)
-			cur = s[i]
-		} else {
-			cur = cur.(map[string]any)[k]
-		}
-	}
-	last := path[len(path)-1]
-	switch c := cur.(type) {
-	case []any:
-		i, _ := strconv.Atoi(last)
-		if remove {
-			c[i] = map[string]any{}
-		} else {
-			c[i] = nil
-		}
-	case map[string]any:
-		if remove {
-			delete(c, last)
-		} else {
-			c[last] = nil
+	for i, k := range path {
+		isLast := i == len(path)-1
+		switch c := cur.(type) {
+		case []any:
+			n, err := strconv.Atoi(k)
+			if err != nil {
+				panic(fmt.Sprintf("breakField %v: %v", path, err))
+			}
+			cur = c[n]
+			if isLast && remove {
+				c[n] = map[string]any{}
+			} else if isLast {
+				c[n] = nil
+			}
+		case map[string]any:
+			next, ok := c[k]
+			if !ok {
+				panic(fmt.Sprintf("breakField %v: %q が無い", path, k))
+			}
+			cur = next
+			if isLast && remove {
+				delete(c, k)
+			} else if isLast {
+				c[k] = nil
+			}
+		default:
+			panic(fmt.Sprintf("breakField %v: %q の親がオブジェクトでも配列でもない", path, k))
 		}
 	}
 }
@@ -245,7 +252,10 @@ func TestWeatherClient_任意の項目が無くても成功(t *testing.T) {
 	for _, path := range paths {
 		for _, mode := range []string{"無い", "null"} {
 			t.Run(strings.Join(path, ".")+" が"+mode, func(t *testing.T) {
-				srv, _ := countingServer(t, owmCurrentWith(t, func(m map[string]any) { breakField(m, path, mode == "無い") }))
+				srv, _ := countingServer(t, owmCurrentWith(t, func(m map[string]any) {
+					m["snow"] = map[string]any{"1h": 1.5} // testdata は雨の日で、雪が無い
+					breakField(m, path, mode == "無い")
+				}))
 
 				w, err := newWeatherClientWithHTTPClient("k", srv.URL, srv.Client()).FetchCurrent(t.Context(), 35, 139, "metric")
 
