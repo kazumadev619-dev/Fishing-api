@@ -57,7 +57,7 @@ python3 .agents/skills/mutation-test/mutate.py extract-step .github/workflows/ch
 
 Go のコードを gomagi で自動で壊す。使い方は `.agents/skills/test-review/SKILL.md` と `Makefile` の `mutate` を見る。
 
-DB と Redis のパッケージ（`internal/infrastructure/db`、`internal/infrastructure/cache`）は対象外なので、`mutate.py` で狙って壊す。
+`PKG` に `internal/infrastructure/db`、`internal/infrastructure/cache`、`cmd/server`、`cmd/migrate` を渡さない（testcontainers のコンテナが動くため。`PKG` を省けば外れる）。この4つは `mutate.py` で狙って壊す。
 
 ## 結果の読み方
 
