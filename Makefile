@@ -1,4 +1,4 @@
-.PHONY: run build test test-short cover mutate lint sqlc-gen openapi-gen redis-up redis-down migrate
+.PHONY: run build test test-short cover mutate mutate-diff lint sqlc-gen openapi-gen redis-up redis-down migrate
 
 run:
 	go run ./cmd/server
@@ -21,16 +21,27 @@ cover:
 	@COV=$$(go tool cover -func=coverage.filtered.out | tail -1 | awk '{print $$3}' | tr -d %); \
 		awk -v c="$$COV" 'BEGIN{exit !(c+0<80)}' && { echo "coverage $$COV% < 80%"; exit 1; } || echo "coverage $$COV% OK (>= 80%)"
 
-# mutate: 変更パッケージ限定で gomagi による自動ミューテーションテストを実行する。
-# testcontainers-go を起動する db/cache と生成コード（db/generated）は既定対象から除外する。
+# mutate / mutate-diff: gomagi による自動ミューテーションテストを実行する。
+# 公式ドキュメント: https://github.com/nao1215/gomagi
+# testcontainers-go を起動する db/cache と生成コード（db/generated・_gen.go）は既定対象から除外する。
 # 例: make mutate PKG=./internal/usecase/score/...
+# 例: make mutate-diff BASE=origin/main
 GOMAGI_VERSION := v0.11.1
+GOMAGI_FLAGS := --include-mutators remove-calls,zero-returns,force-conditions --exclude '_gen\.go$$' --cache-mutants
 PKG ?= ./internal/domain/... ./internal/usecase/... ./internal/interface/... ./internal/infrastructure/external/...
+BASE ?= origin/main
 mutate:
 	@if command -v gomagi >/dev/null 2>&1; then \
-		gomagi run --include-mutators remove-calls,zero-returns,force-conditions $(PKG); \
+		gomagi run $(GOMAGI_FLAGS) $(PKG); \
 	else \
-		go run github.com/nao1215/gomagi/cmd/gomagi@$(GOMAGI_VERSION) run --include-mutators remove-calls,zero-returns,force-conditions $(PKG); \
+		go run github.com/nao1215/gomagi/cmd/gomagi@$(GOMAGI_VERSION) run $(GOMAGI_FLAGS) $(PKG); \
+	fi
+
+mutate-diff:
+	@if command -v gomagi >/dev/null 2>&1; then \
+		gomagi run --diff $(BASE) $(GOMAGI_FLAGS) $(PKG); \
+	else \
+		go run github.com/nao1215/gomagi/cmd/gomagi@$(GOMAGI_VERSION) run --diff $(BASE) $(GOMAGI_FLAGS) $(PKG); \
 	fi
 
 lint:

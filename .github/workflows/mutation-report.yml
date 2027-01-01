@@ -1,0 +1,52 @@
+name: Mutation Report
+
+on:
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: mutation-report-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# PR 変更行限定の非ブロッキング実行（Phase 1: 生存変異の可視化のみ。--min-score で CI は落とさない）。
+# gomagi 公式: https://github.com/nao1215/gomagi
+jobs:
+  mutation-report:
+    name: Mutation Report (PR diff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run gomagi on PR diff
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          go run github.com/nao1215/gomagi/cmd/gomagi@v0.11.1 run \
+            --diff "origin/${BASE_REF}" \
+            --include-mutators remove-calls,zero-returns,force-conditions \
+            --exclude '_gen\.go$' \
+            --output mutation-report.md \
+            ./internal/domain/... ./internal/usecase/... ./internal/interface/... ./internal/infrastructure/external/...
+
+          if [ -f mutation-report.md ]; then
+            cat mutation-report.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## Mutation Report (gomagi)" >> "$GITHUB_STEP_SUMMARY"
+            echo "変更行に対するミューテーション対象はありませんでした。" >> "$GITHUB_STEP_SUMMARY"
+          fi
