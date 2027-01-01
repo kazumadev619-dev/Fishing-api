@@ -60,6 +60,41 @@ func classifyError(ctx context.Context, path string, err error) (status int, res
 	return 0, openapi.ErrorResponse{}, false
 }
 
+// statusClientClosedRequest は、利用者が取り消した要求の印。HTTP の標準には無い番号で、Nginx などの慣例にならう。
+// 相手はもう接続を切っているので、応答としては届かない。api/openapi.yaml にも書かない。
+const statusClientClosedRequest = 499
+
+// clientCanceled は、利用者が取り消した要求かを判定し、そうなら INFO で1行だけ残す（ADR-014 の1節）。
+// 失敗ではないので、エラーを分類する前に呼び、true なら canceledResponse を返す。
+// 要求の ctx とエラーの両方を見る。片方だけだと、取り消しと同時に起きた本来の失敗や、内側だけの取り消しを隠す。
+func clientCanceled(ctx context.Context, path string, err error) bool {
+	if !errors.Is(ctx.Err(), context.Canceled) || !errors.Is(err, context.Canceled) {
+		return false
+	}
+	slog.InfoContext(ctx, "Request canceled by client", "path", path, "status", statusClientClosedRequest)
+	return true
+}
+
+// canceledResponse は、取り消した要求の応答。アクセスログとスパンに 499 を残すために書く。本文は無い。
+type canceledResponse struct{}
+
+func (canceledResponse) write(w http.ResponseWriter) error {
+	w.WriteHeader(statusClientClosedRequest)
+	return nil
+}
+
+func (r canceledResponse) VisitGetWeatherResponse(w http.ResponseWriter) error { return r.write(w) }
+
+func (r canceledResponse) VisitGetTideResponse(w http.ResponseWriter) error { return r.write(w) }
+
+func (r canceledResponse) VisitGetScoresResponse(w http.ResponseWriter) error { return r.write(w) }
+
+func (r canceledResponse) VisitGetPortsResponse(w http.ResponseWriter) error { return r.write(w) }
+
+func (r canceledResponse) VisitSearchLocationsResponse(w http.ResponseWriter) error {
+	return r.write(w)
+}
+
 // respondClassifiedError は、classifyError が分類した上流と DB の接続の失敗を応答にする（favorites など OpenAPI 未移行のハンドラ向け）。
 // extra は応答に足す項目（weather の success: false など）。分類できないエラーは何も書かずに false を返す。
 func respondClassifiedError(c *gin.Context, err error, extra gin.H) bool {

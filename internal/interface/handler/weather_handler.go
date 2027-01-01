@@ -110,6 +110,9 @@ func (h *WeatherHandler) getCurrent(reqCtx context.Context, path string, req ope
 }
 
 func (h *WeatherHandler) handleWeatherError(ctx context.Context, path string, err error) openapi.GetWeatherResponseObject {
+	if clientCanceled(ctx, path, err) {
+		return canceledResponse{}
+	}
 	if status, resp, ok := classifyError(ctx, path, err); ok {
 		return weatherStatusFromClassified(status, resp)
 	}

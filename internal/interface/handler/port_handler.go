@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/kazumadev619-dev/fishing-api/internal/domain"
 	"github.com/kazumadev619-dev/fishing-api/internal/domain/entity"
 	"github.com/kazumadev619-dev/fishing-api/internal/interface/openapi"
 )
@@ -23,6 +24,9 @@ func NewPortHandler(uc PortLister) *PortHandler {
 
 func (h *PortHandler) GetPorts(ctx context.Context, req openapi.GetPortsRequestObject) (openapi.GetPortsResponseObject, error) {
 	reqCtx, path := requestContext(ctx)
+	// DB が応答しないまま待つと、先に待つのをやめた呼び出し元が接続を切り、DB の障害が利用者の取り消しに見える。
+	reqCtx, cancel := context.WithTimeout(reqCtx, domain.UpstreamRequestTimeout)
+	defer cancel()
 
 	var prefCode string
 	if req.Params.PrefectureCode != nil {
@@ -31,6 +35,9 @@ func (h *PortHandler) GetPorts(ctx context.Context, req openapi.GetPortsRequestO
 	}
 
 	ports, err := h.usecase.List(reqCtx, prefCode)
+	if clientCanceled(reqCtx, path, err) {
+		return canceledResponse{}, nil
+	}
 	if err != nil {
 		// DB の読み取りだけなので、分類できる失敗は DB に繋がらない（503）に限る。
 		if _, resp, ok := classifyError(reqCtx, path, err); ok {

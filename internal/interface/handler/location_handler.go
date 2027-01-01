@@ -106,6 +106,9 @@ func (h *LocationHandler) SearchLocations(ctx context.Context, req openapi.Searc
 }
 
 func searchError(ctx context.Context, path string, err error) openapi.SearchLocationsResponseObject {
+	if clientCanceled(ctx, path, err) {
+		return canceledResponse{}
+	}
 	if status, resp, ok := classifyError(ctx, path, err); ok {
 		switch status {
 		case http.StatusInternalServerError:
