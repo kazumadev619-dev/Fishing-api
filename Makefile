@@ -1,4 +1,4 @@
-.PHONY: run build test test-short cover lint sqlc-gen openapi-gen redis-up redis-down migrate
+.PHONY: run build test test-short cover mutate lint sqlc-gen openapi-gen redis-up redis-down migrate
 
 run:
 	go run ./cmd/server
@@ -20,6 +20,16 @@ cover:
 	@go tool cover -func=coverage.filtered.out | tail -1
 	@COV=$$(go tool cover -func=coverage.filtered.out | tail -1 | awk '{print $$3}' | tr -d %); \
 		awk -v c="$$COV" 'BEGIN{exit !(c+0<80)}' && { echo "coverage $$COV% < 80%"; exit 1; } || echo "coverage $$COV% OK (>= 80%)"
+
+# mutate: 変更パッケージ限定で gremlins による自動ミューテーションテストを実行する。
+# 例: make mutate PKG=./internal/usecase/...
+PKG ?= ./internal/...
+mutate:
+	@if command -v gremlins >/dev/null 2>&1; then \
+		gremlins unleash $(PKG); \
+	else \
+		go run github.com/go-gremlins/gremlins/cmd/gremlins@latest unleash $(PKG); \
+	fi
 
 lint:
 	golangci-lint run
