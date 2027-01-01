@@ -1,6 +1,7 @@
 package external
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -16,12 +17,9 @@ type MapsClient struct {
 	fetch   *fetcher
 }
 
-func NewMapsClient(apiKey string) *MapsClient {
-	return &MapsClient{
-		apiKey:  apiKey,
-		baseURL: "https://maps.googleapis.com",
-		fetch:   newFetcher(&http.Client{}),
-	}
+// NewMapsClient は baseURL につなぐクライアントを返す。空なら本番につなぐ。
+func NewMapsClient(apiKey, baseURL string) *MapsClient {
+	return newMapsClientWithHTTPClient(apiKey, cmp.Or(baseURL, "https://maps.googleapis.com"), newHTTPClient(baseURL))
 }
 
 func newMapsClientWithHTTPClient(apiKey, baseURL string, httpClient *http.Client) *MapsClient {

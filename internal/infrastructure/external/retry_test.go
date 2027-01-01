@@ -300,9 +300,9 @@ func TestGetJSON_OverLimitClosesBody(t *testing.T) {
 
 func TestClients_DefaultResponseBodyLimit(t *testing.T) {
 	for name, f := range map[string]*fetcher{
-		"weather": NewWeatherClient(sentinel).fetch,
-		"tide":    NewTideClient().fetch,
-		"maps":    NewMapsClient(sentinel).fetch,
+		"weather": NewWeatherClient(sentinel, "").fetch,
+		"tide":    NewTideClient("").fetch,
+		"maps":    NewMapsClient(sentinel, "").fetch,
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, int64(maxResponseBody), f.maxBody)

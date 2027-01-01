@@ -1,7 +1,10 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"net/netip"
+	"net/url"
 	"os"
 	"strings"
 )
@@ -46,6 +49,8 @@ const minInternalTokenSecretBytes = 32
 type ExternalConfig struct {
 	OpenWeatherAPIKey string
 	GoogleMapsAPIKey  string
+	// UpstreamBaseURL は天気・潮汐・地図の接続先をまとめて差し替える（E2E のスタブ用）。空なら本番の URL を使う。
+	UpstreamBaseURL string
 }
 
 type EmailConfig struct {
@@ -72,6 +77,7 @@ func Load() (*Config, error) {
 		External: ExternalConfig{
 			OpenWeatherAPIKey: os.Getenv("OPENWEATHER_API_KEY"),
 			GoogleMapsAPIKey:  os.Getenv("GOOGLE_MAPS_API_KEY"),
+			UpstreamBaseURL:   os.Getenv("UPSTREAM_BASE_URL"),
 		},
 		Email: EmailConfig{
 			ResendAPIKey: os.Getenv("RESEND_API_KEY"),
@@ -108,7 +114,26 @@ func (c *Config) validate() error {
 	if len(c.InternalToken.Secret) < minInternalTokenSecretBytes {
 		return fmt.Errorf("INTERNAL_TOKEN_SECRET must be at least %d bytes", minInternalTokenSecretBytes)
 	}
+	if c.External.UpstreamBaseURL != "" && !isLoopbackBaseURL(c.External.UpstreamBaseURL) {
+		// 値には userinfo（パスワード）が入りうるので、エラーに含めない。
+		return errors.New("UPSTREAM_BASE_URL must be http://<host>[:<port>] with a loopback host (127.0.0.0/8, [::1] or localhost)")
+	}
 	return nil
+}
+
+// isLoopbackBaseURL は raw が http://ホスト[:ポート] だけの形で、ホストが loopback かを返す。
+// 本番で誤って設定されても、API キーをよそに送らないため。
+func isLoopbackBaseURL(raw string) bool {
+	u, err := url.Parse(raw)
+	// 組み立て直して比べ、userinfo・パス・クエリなど余分なものが付いた値をまとめて断る。
+	if err != nil || raw != "http://"+u.Host {
+		return false
+	}
+	if u.Hostname() == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(u.Hostname())
+	return err == nil && ip.IsLoopback()
 }
 
 func getEnv(key, fallback string) string {

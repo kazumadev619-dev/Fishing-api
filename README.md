@@ -77,6 +77,9 @@ curl http://localhost:8080/health
 
 トレースは `OTEL_EXPORTER_OTLP_ENDPOINT` を設定したときだけ OTLP/HTTP で送る（未設定なら何も送らない）。
 
+`UPSTREAM_BASE_URL` を設定すると、天気・潮汐・地図の接続先が3つともその URL に変わる（E2E でスタブにつなぐためのもの。未設定なら本番の URL）。
+値は `http://127.0.0.1:9000` のような `http://ホスト[:ポート]` だけで、ホストは loopback（127.0.0.0/8、`[::1]`、`localhost`）に限る。それ以外は起動時にエラーで止まる。
+
 そのほかのコマンドは [`Makefile`](Makefile) を参照。
 
 ## ドキュメント

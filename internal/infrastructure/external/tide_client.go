@@ -1,6 +1,7 @@
 package external
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -21,9 +22,9 @@ type TideClient struct {
 	fetch   *fetcher
 }
 
-// NewTideClient は本番用クライアントを返す。
-func NewTideClient() *TideClient {
-	return newTideClientWithHTTPClient("https://tide736.net", &http.Client{})
+// NewTideClient は baseURL につなぐクライアントを返す。空なら本番につなぐ。
+func NewTideClient(baseURL string) *TideClient {
+	return newTideClientWithHTTPClient(cmp.Or(baseURL, "https://tide736.net"), newHTTPClient(baseURL))
 }
 
 func newTideClientWithHTTPClient(baseURL string, httpClient *http.Client) *TideClient {
