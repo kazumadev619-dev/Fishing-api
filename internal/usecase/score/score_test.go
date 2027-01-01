@@ -1,8 +1,12 @@
 package score
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -250,6 +254,49 @@ func TestGetScore_PartialFailures(t *testing.T) {
 				assert.True(t, td.done.Load(), "潮汐の完了まで待つ")
 				assert.Empty(t, cache.m, "失敗はスコアのキャッシュに載せない")
 			})
+		})
+	}
+}
+
+// 両方失敗すると応答の理由は天気になるので、潮汐の失敗をここで残さないと、どこにも出ない。
+func TestGetScore_両方失敗なら潮汐の失敗もログに残す(t *testing.T) {
+	weatherErr := &domain.UpstreamError{Kind: domain.UpstreamServerError, StatusCode: 500}
+	upstream := func(kind domain.UpstreamErrorKind, status int) error {
+		return &domain.UpstreamError{Kind: kind, StatusCode: status, Err: errors.New("tide-detail")}
+	}
+	for _, tt := range []struct {
+		name       string
+		wErr, tErr error
+		want       map[string]any // ログの errorType と statusCode。nil ならログを出さない
+	}{
+		{"回数の上限", weatherErr, upstream(domain.UpstreamRateLimited, 429), map[string]any{"errorType": "RATE_LIMITED", "statusCode": 429.0}},
+		{"断られた", weatherErr, upstream(domain.UpstreamClientError, 403), map[string]any{"errorType": "CLIENT_ERROR", "statusCode": 403.0}},
+		{"応答の形が違う", weatherErr, fmt.Errorf("%w: tide-detail", domain.ErrUpstreamInvalidShape), map[string]any{}},
+		{"存在しない港は利用者が直せる", weatherErr, fmt.Errorf("tide: %w", domain.ErrUnknownPort), nil},
+		{"天気だけの失敗", weatherErr, nil, nil},
+		{"潮汐だけの失敗はハンドラが残す", nil, upstream(domain.UpstreamRateLimited, 429), nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			logs := &bytes.Buffer{}
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			_, err := newUC(&fakeWeather{err: tt.wErr}, &fakeTide{err: tt.tErr}, newMemCache(), time.Minute).GetScore(t.Context(), today)
+
+			require.Error(t, err)
+			if tt.want == nil {
+				assert.Empty(t, logs.String())
+				return
+			}
+			var line map[string]any
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &line), "ログは1行だけ")
+			assert.Equal(t, "ERROR", line["level"])
+			assert.Contains(t, line["error"], "tide-detail")
+			for _, k := range []string{"level", "error", "time", "msg"} {
+				delete(line, k)
+			}
+			assert.Equal(t, tt.want, line)
 		})
 	}
 }

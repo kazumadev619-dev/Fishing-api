@@ -238,22 +238,22 @@ type Coordinates struct {
 
 // ErrorCode UNAUTHORIZED は内部トークンが無いか不正（401）。
 // INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗と上流の応答の形の違い（500）。
-// TIMEOUT は 504、ほかの上流の失敗（RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）は 502。
-// DB_UNAVAILABLE は 503。
+// TIMEOUT は 504、RATE_LIMITED（上流の回数の上限）と DB_UNAVAILABLE は 503。
+// CLIENT_ERROR（上流に API キーや送り方を断られた）は 500、ほかの上流の失敗（SERVER_ERROR・NETWORK_ERROR）は 502。
 type ErrorCode string
 
 // ErrorResponse defines model for ErrorResponse.
 type ErrorResponse struct {
 	// Code UNAUTHORIZED は内部トークンが無いか不正（401）。
 	// INVALID_PARAMS はクエリの誤り（400）、INTERNAL_ERROR は分類できない失敗と上流の応答の形の違い（500）。
-	// TIMEOUT は 504、ほかの上流の失敗（RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）は 502。
-	// DB_UNAVAILABLE は 503。
+	// TIMEOUT は 504、RATE_LIMITED（上流の回数の上限）と DB_UNAVAILABLE は 503。
+	// CLIENT_ERROR（上流に API キーや送り方を断られた）は 500、ほかの上流の失敗（SERVER_ERROR・NETWORK_ERROR）は 502。
 	Code *ErrorCode `json:"code,omitempty"`
 
-	// Error 利用者向けの文言。502・503・504 は code ごとの固定文言で、上流の本文は入れない
+	// Error 利用者向けの文言。502・503・504 と CLIENT_ERROR の 500 は code ごとの固定文言で、上流の本文は入れない
 	Error string `json:"error"`
 
-	// Retryable 502・504 だけに付く。同じ要求をもう一度送ってよいか
+	// Retryable 上流の失敗（TIMEOUT・RATE_LIMITED・SERVER_ERROR・CLIENT_ERROR・NETWORK_ERROR）だけに付く。同じ要求をもう一度送ってよいか
 	Retryable *bool `json:"retryable,omitempty"`
 
 	// Status HTTP のステータス。400 と 401、500 の一部だけに付く
@@ -1245,6 +1245,20 @@ func (response SearchLocations502JSONResponse) VisitSearchLocationsResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchLocations503JSONResponse ErrorResponse
+
+func (response SearchLocations503JSONResponse) VisitSearchLocationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }

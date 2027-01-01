@@ -26,7 +26,7 @@ func TestGetJSON_StatusClassification(t *testing.T) {
 		wantRetryable bool
 		wantCalls     int32
 	}{
-		{http.StatusRequestTimeout, domain.UpstreamClientError, false, 1},
+		{http.StatusRequestTimeout, domain.UpstreamServerError, false, 1},
 		{http.StatusInternalServerError, domain.UpstreamServerError, true, 3},
 		{http.StatusBadGateway, domain.UpstreamServerError, true, 3},
 		{http.StatusServiceUnavailable, domain.UpstreamServerError, true, 3},
@@ -36,6 +36,8 @@ func TestGetJSON_StatusClassification(t *testing.T) {
 		{http.StatusHTTPVersionNotSupported, domain.UpstreamServerError, false, 1},
 		{http.StatusNotFound, domain.UpstreamClientError, false, 1},
 		{http.StatusUnauthorized, domain.UpstreamClientError, false, 1},
+		{http.StatusBadRequest, domain.UpstreamClientError, false, 1},
+		{http.StatusFound, domain.UpstreamClientError, false, 1}, // Location が無く、転送されずに返ったもの
 	}
 	for _, tt := range tests {
 		t.Run(http.StatusText(tt.status), func(t *testing.T) {

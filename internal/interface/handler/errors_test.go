@@ -20,7 +20,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// エラーの3分類：上流の失敗は 502、上流のタイムアウトは 504、DB の接続の失敗は 503。
+// 上流の失敗は 502、上流のタイムアウトは 504、上流の回数の上限と DB の接続の失敗は 503、上流に断られたときは 500。
 // どれでもなければ false を返し、呼び出し側が 500 にする。
 func TestRespondClassifiedError(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -44,11 +44,11 @@ func TestRespondClassifiedError(t *testing.T) {
 			`{"error":"サーバーで問題が発生しました。サポートに連絡してください。","code":"SERVER_ERROR","retryable":true}`,
 		},
 		{
-			"上流の 4xx も 502", upstream(domain.UpstreamClientError, 401, false), true, 502,
+			"上流にキーや送り方を断られたら 500", upstream(domain.UpstreamClientError, 401, false), true, 500,
 			`{"error":"一時的に利用できません。時間をおいて再度お試しください。","code":"CLIENT_ERROR","retryable":false}`,
 		},
 		{
-			"上流の 429 も 502", upstream(domain.UpstreamRateLimited, 429, false), true, 502,
+			"上流の回数の上限は 503", upstream(domain.UpstreamRateLimited, 429, false), true, 503,
 			`{"error":"API の使用制限に達しました。数分後にお試しください。","code":"RATE_LIMITED","retryable":false}`,
 		},
 		{
@@ -150,6 +150,91 @@ func TestRoutes_上流の応答の形が違うと500(t *testing.T) {
 			assert.Equal(t, 1, strings.Count(logs.String(), `"level":"ERROR"`))
 			assert.Contains(t, logs.String(), "internal-detail", "原因はログに残す")
 		})
+	}
+}
+
+// 上流の失敗は、4つのルート（天気は現在と予報）で同じステータスになる（ADR-014 の4節）。
+// 応答に上流の文は出さず、ERROR のログを1行だけ残し、種別と上流のステータスで原因を見分けられるようにする。
+func TestRoutes_上流の失敗のステータス(t *testing.T) {
+	kinds := []struct {
+		kind     domain.UpstreamErrorKind
+		upstream int
+		want     int
+	}{
+		{domain.UpstreamRateLimited, 429, http.StatusServiceUnavailable},
+		{domain.UpstreamClientError, 401, http.StatusInternalServerError},
+		{domain.UpstreamServerError, 408, http.StatusBadGateway},
+		{domain.UpstreamNetworkError, 0, http.StatusBadGateway},
+		{domain.UpstreamTimeout, 0, http.StatusGatewayTimeout},
+	}
+	routes := []struct {
+		name  string
+		path  string
+		serve func(err error) *httptest.ResponseRecorder
+	}{
+		{"天気", "/api/weather", func(err error) *httptest.ResponseRecorder {
+			m := &MockWeatherUsecase{}
+			m.On("GetCurrent", mock.Anything, 35.0, 139.0, "metric").Return(nil, false, err)
+			w := serveWeather(m, "/api/weather?lat=35&lon=139")
+			m.AssertExpectations(t)
+			return w
+		}},
+		{"予報", "/api/weather", func(err error) *httptest.ResponseRecorder {
+			m := &MockWeatherUsecase{}
+			m.On("GetForecast", mock.Anything, 35.0, 139.0, "metric").Return(nil, false, err)
+			w := serveWeather(m, "/api/weather?lat=35&lon=139&type=forecast")
+			m.AssertExpectations(t)
+			return w
+		}},
+		{"潮汐", "/api/conditions/tide", func(err error) *httptest.ResponseRecorder {
+			m := &MockTideUsecase{}
+			m.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "week").Return(nil, false, err)
+			w := serveTide(m, "/api/conditions/tide?prefectureCode=13&portCode=2&date=2026-11-27")
+			m.AssertExpectations(t)
+			return w
+		}},
+		{"地図", "/api/locations/search", func(err error) *httptest.ResponseRecorder {
+			return serveSearch(t, &stubSearcher{err: err}, "?q=tokyo")
+		}},
+		{"点数", "/api/scores", func(err error) *httptest.ResponseRecorder {
+			m := &MockScoreUsecase{}
+			m.On("GetScore", mock.Anything, mock.Anything).Return(nil, err)
+			w := serveScores(m, scoresURL)
+			m.AssertExpectations(t)
+			return w
+		}},
+	}
+	for _, r := range routes {
+		for _, k := range kinds {
+			t.Run(r.name+" "+string(k.kind), func(t *testing.T) {
+				logs := &bytes.Buffer{}
+				prev := slog.Default()
+				slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
+				t.Cleanup(func() { slog.SetDefault(prev) })
+
+				w := r.serve(fmt.Errorf("fetching: %w", &domain.UpstreamError{Kind: k.kind, StatusCode: k.upstream, Err: errors.New("internal-detail")}))
+
+				assert.Equal(t, k.want, w.Code)
+				var body map[string]any
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+				assert.Equal(t, string(k.kind), body["code"])
+				assert.Equal(t, false, body["retryable"])
+				if r.path == "/api/weather" && k.want != http.StatusServiceUnavailable {
+					assert.Equal(t, false, body["success"])
+				} else {
+					assert.NotContains(t, body, "success")
+				}
+				assert.NotContains(t, w.Body.String(), "internal-detail")
+
+				var line map[string]any
+				require.NoError(t, json.Unmarshal(logs.Bytes(), &line), "ログは1行だけ")
+				assert.Equal(t, "ERROR", line["level"])
+				assert.Equal(t, r.path, line["path"])
+				assert.Equal(t, string(k.kind), line["errorType"])
+				assert.InDelta(t, k.upstream, line["statusCode"], 0)
+				assert.Contains(t, line["error"], "internal-detail")
+			})
+		}
 	}
 }
 

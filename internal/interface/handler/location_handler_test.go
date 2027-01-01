@@ -155,8 +155,8 @@ func TestLocationHandler_Failures(t *testing.T) {
 	}{
 		{"想定外エラーは500", errors.New("secret detail"), http.StatusInternalServerError, `{"error":"Failed to search locations","status":500}`},
 		{
-			"上流クライアントエラーは502",
-			&domain.UpstreamError{Kind: domain.UpstreamClientError}, http.StatusBadGateway,
+			"上流にキーや送り方を断られたら500",
+			&domain.UpstreamError{Kind: domain.UpstreamClientError}, http.StatusInternalServerError,
 			`{"error":"一時的に利用できません。時間をおいて再度お試しください。","code":"CLIENT_ERROR","retryable":false}`,
 		},
 		{
