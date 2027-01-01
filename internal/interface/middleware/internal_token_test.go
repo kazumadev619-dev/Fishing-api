@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -22,7 +23,7 @@ const testInternalSecret = "test-internal-token-secret-32byte"
 
 func TestInternalToken(t *testing.T) {
 	userID := uuid.New()
-	now := time.Now()
+	now := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC) // synctest の中の時刻はここで止まる
 	claims := func(mod func(jwt.MapClaims)) jwt.MapClaims {
 		c := jwt.MapClaims{
 			"iss": "fishing-app",
@@ -62,16 +63,18 @@ func TestInternalToken(t *testing.T) {
 			token: sign(jwt.SigningMethodHS256, []byte("another-secret-another-secret-32b"), claims(nil)),
 			want:  http.StatusUnauthorized, reason: "bad_signature_or_alg",
 		},
+		// 時計ずれの余裕は5秒。ちょうど5秒過ぎたら断る。
 		{
 			name:  "期限切れ",
-			token: hs256(func(c jwt.MapClaims) { c["exp"] = now.Add(-10 * time.Second).Unix() }),
+			token: hs256(func(c jwt.MapClaims) { c["exp"] = now.Add(-5 * time.Second).Unix() }),
 			want:  http.StatusUnauthorized, reason: "expired",
 		},
 		{
 			name:  "期限切れでも時計ずれの余裕の内",
-			token: hs256(func(c jwt.MapClaims) { c["exp"] = now.Add(-2 * time.Second).Unix() }),
+			token: hs256(func(c jwt.MapClaims) { c["exp"] = now.Add(-4 * time.Second).Unix() }),
 			want:  http.StatusOK,
 		},
+		{name: "nbf が1分先", token: hs256(func(c jwt.MapClaims) { c["nbf"] = now.Add(time.Minute).Unix() }), want: http.StatusUnauthorized, reason: "not_valid_yet"},
 		{name: "exp 無し", token: hs256(func(c jwt.MapClaims) { delete(c, "exp") }), want: http.StatusUnauthorized, reason: "missing_claim"},
 		{name: "aud の誤り", token: hs256(func(c jwt.MapClaims) { c["aud"] = "other" }), want: http.StatusUnauthorized, reason: "bad_audience"},
 		{name: "aud 無し", token: hs256(func(c jwt.MapClaims) { delete(c, "aud") }), want: http.StatusUnauthorized, reason: "missing_claim"},
@@ -115,9 +118,10 @@ func TestInternalToken(t *testing.T) {
 			t.Cleanup(func() { slog.SetDefault(prev) })
 
 			rec := httptest.NewRecorder()
-			r.ServeHTTP(rec, req)
+			synctest.Test(t, func(*testing.T) { r.ServeHTTP(rec, req) })
 
 			assert.Equal(t, tt.want, rec.Code)
+			assert.Empty(t, req.Header.Get("X-Internal-Token"))
 			if tt.want == http.StatusUnauthorized {
 				assert.JSONEq(t, `{"error":"invalid or missing internal token","code":"UNAUTHORIZED","status":401}`, rec.Body.String())
 				assert.Contains(t, logs.String(), `"reason":"`+tt.reason+`"`)

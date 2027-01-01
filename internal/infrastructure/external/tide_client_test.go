@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/kazumadev619-dev/fishing-api/internal/domain"
+	"github.com/kazumadev619-dev/fishing-api/internal/domain/entity"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -61,12 +62,24 @@ func TestTideClient_FetchTideData_Contract(t *testing.T) {
 
 	// 1日目の中身（値は保存した応答から読んだもの）
 	d := data.Days[0]
-	assert.Equal(t, "06:28", d.Sun.Rise)
-	assert.Equal(t, "16:29", d.Sun.Set)
-	assert.Equal(t, []string{"04:58", "17:59"}, d.Sun.AstroTwilight)
-	assert.Equal(t, "中潮", d.Moon.Title)
-	assert.Equal(t, "17.8", d.Moon.Age)
-	assert.Nil(t, d.Moon.Name)
+	assert.Equal(t, entity.SunInfo{
+		AstroTwilight:   []string{"04:58", "17:59"},
+		RegularTwilight: []string{"06:00", "16:57"},
+		Rise:            "06:28",
+		Midline:         "11:29",
+		Set:             "16:29",
+	}, d.Sun)
+	assert.Equal(t, entity.MoonInfo{
+		Brightness: "90.9",
+		Age:        "17.8",
+		Title:      "中潮",
+		Rise:       "26日 17:46",
+		Midline:    "27日 01:34",
+		Set:        "27日 09:19",
+	}, d.Moon)
+	// 月の名前があるのは、7日分のうち 12月1日だけ
+	require.NotNil(t, data.Days[4].Moon.Name)
+	assert.Equal(t, "下弦", *data.Days[4].Moon.Name)
 	require.Len(t, d.Flood, 2)
 	assert.Equal(t, "07:26", d.Flood[0].Time)
 	assert.Equal(t, int64(1795731960000), d.Flood[0].UnixMs)
