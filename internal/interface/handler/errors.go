@@ -22,7 +22,7 @@ var upstreamMessages = map[domain.UpstreamErrorKind]string{
 	domain.UpstreamNetworkError: "ネットワーク接続を確認してください。",
 }
 
-// classifyError は「異常なエラー」を HTTP ステータスと ErrorResponse に分類する。
+// classifyError は、上流の失敗と DB の接続の失敗（ADR-014 の分類②と③）を HTTP ステータスと ErrorResponse に分類する。
 // 上流の失敗は 502、上流のタイムアウトは 504、上流の回数の上限と DB の接続の失敗は 503、
 // 上流に API キーや送り方を断られたときは 500（ADR-014 の4節）。
 // 分類できないエラーは ok=false を返す。
@@ -60,7 +60,7 @@ func classifyError(ctx context.Context, path string, err error) (status int, res
 	return 0, openapi.ErrorResponse{}, false
 }
 
-// respondClassifiedError は「異常なエラー」を応答にする（favorites など OpenAPI 未移行のハンドラ向け）。
+// respondClassifiedError は、classifyError が分類した上流と DB の接続の失敗を応答にする（favorites など OpenAPI 未移行のハンドラ向け）。
 // extra は応答に足す項目（weather の success: false など）。分類できないエラーは何も書かずに false を返す。
 func respondClassifiedError(c *gin.Context, err error, extra gin.H) bool {
 	status, resp, ok := classifyError(c.Request.Context(), c.FullPath(), err)
