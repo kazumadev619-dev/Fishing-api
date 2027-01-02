@@ -397,3 +397,99 @@ func TestOpenAPI_ResponseConformance(t *testing.T) {
 		})
 	}
 }
+
+// 同じクエリキーが複数あるときは、段2と同じく先頭の値を使う。
+func TestRegisterOpenAPI_DuplicateQueryKeys(t *testing.T) {
+	tests := []struct {
+		name  string
+		url   string
+		setup func(w *MockWeatherUsecase, tide *MockTideUsecase)
+	}{
+		{
+			name: "weather",
+			url:  "/api/weather?lat=35.68&lat=abc&lon=139.69&lon=999&type=current&type=x&units=imperial&units=x",
+			setup: func(w *MockWeatherUsecase, _ *MockTideUsecase) {
+				w.On("GetCurrent", mock.Anything, 35.68, 139.69, "imperial").Return(&entity.WeatherData{}, false, nil)
+			},
+		},
+		{
+			// ADR 0008: 空の type と units は既定値（current・metric）にする。
+			name: "weather の空の type と units",
+			url:  "/api/weather?lat=35.68&lon=139.69&type=&units=",
+			setup: func(w *MockWeatherUsecase, _ *MockTideUsecase) {
+				w.On("GetCurrent", mock.Anything, 35.68, 139.69, "metric").Return(&entity.WeatherData{}, false, nil)
+			},
+		},
+		{
+			name: "weather の先頭が空の重複キー",
+			url:  "/api/weather?lat=35.68&lon=139.69&type=&type=forecast&units=&units=imperial",
+			setup: func(w *MockWeatherUsecase, _ *MockTideUsecase) {
+				w.On("GetCurrent", mock.Anything, 35.68, 139.69, "metric").Return(&entity.WeatherData{}, false, nil)
+			},
+		},
+		{
+			name: "tide",
+			url: "/api/conditions/tide?prefectureCode=13&prefectureCode=x&portCode=2&portCode=-" +
+				"&date=2026-11-27&date=x&range=day&range=x",
+			setup: func(_ *MockWeatherUsecase, tide *MockTideUsecase) {
+				tide.On("GetTideData", mock.Anything, "13", "2", "2026-11-27", "day").Return(&entity.TideData{}, false, nil)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gin.SetMode(gin.TestMode)
+			mw := &MockWeatherUsecase{}
+			mt := &MockTideUsecase{}
+			tt.setup(mw, mt)
+
+			th := NewTideHandler(mt)
+			th.now = testNow
+			r := gin.New()
+			RegisterOpenAPI(r, NewWeatherHandler(mw), th, nil, nil, nil)
+
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, tt.url, nil))
+
+			assert.Equal(t, http.StatusOK, w.Code, "body: %s", w.Body.String())
+			mw.AssertExpectations(t)
+			mt.AssertExpectations(t)
+		})
+	}
+}
+
+// 外部サービスを呼ぶルートは、1要求ぶんの期限（10秒）を掛けた ctx を使い方に渡す。
+func hasRequestDeadline(ctx context.Context) bool {
+	dl, ok := ctx.Deadline()
+	left := time.Until(dl)
+	return ok && left > domain.UpstreamRequestTimeout-time.Second && left <= domain.UpstreamRequestTimeout
+}
+
+func TestUpstreamRoutes_要求に10秒の期限を掛ける(t *testing.T) {
+	t.Run("weather current", func(t *testing.T) {
+		m := &MockWeatherUsecase{}
+		m.On("GetCurrent", mock.MatchedBy(hasRequestDeadline), 35.0, 139.0, "metric").Return(&entity.WeatherData{}, false, nil)
+		assert.Equal(t, http.StatusOK, serveWeather(m, "/api/weather?lat=35&lon=139").Code)
+		m.AssertExpectations(t)
+	})
+	t.Run("weather forecast", func(t *testing.T) {
+		m := &MockWeatherUsecase{}
+		m.On("GetForecast", mock.MatchedBy(hasRequestDeadline), 35.0, 139.0, "metric").Return(json.RawMessage(`{}`), false, nil)
+		assert.Equal(t, http.StatusOK, serveWeather(m, "/api/weather?lat=35&lon=139&type=forecast").Code)
+		m.AssertExpectations(t)
+	})
+	t.Run("tide", func(t *testing.T) {
+		m := &MockTideUsecase{}
+		m.On("GetTideData", mock.MatchedBy(hasRequestDeadline), "13", "2", "2026-11-27", "week").Return(&entity.TideData{}, false, nil)
+		assert.Equal(t, http.StatusOK, serveTide(m, "/api/conditions/tide?prefectureCode=13&portCode=2").Code)
+		m.AssertExpectations(t)
+	})
+	t.Run("locations search", func(t *testing.T) {
+		uc := &stubSearcher{}
+		serveSearch(t, uc, "?q=tokyo")
+		dl := time.Until(uc.deadline)
+		assert.Greater(t, dl, domain.UpstreamRequestTimeout-time.Second)
+		assert.LessOrEqual(t, dl, domain.UpstreamRequestTimeout)
+	})
+}
