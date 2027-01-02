@@ -1,4 +1,4 @@
-.PHONY: run build test test-short cover lint sqlc-gen openapi-gen redis-up redis-down migrate
+.PHONY: run build test test-short cover mutate mutate-diff lint sqlc-gen openapi-gen redis-up redis-down migrate
 
 run:
 	go run ./cmd/server
@@ -20,6 +20,24 @@ cover:
 	@go tool cover -func=coverage.filtered.out | tail -1
 	@COV=$$(go tool cover -func=coverage.filtered.out | tail -1 | awk '{print $$3}' | tr -d %); \
 		awk -v c="$$COV" 'BEGIN{exit !(c+0<80)}' && { echo "coverage $$COV% < 80%"; exit 1; } || echo "coverage $$COV% OK (>= 80%)"
+
+# mutate / mutate-diff: gomagi による自動ミューテーションテストを実行する。
+# 公式ドキュメント: https://github.com/nao1215/gomagi
+# 既定の対象から外すのは、testcontainers-go のテストがある internal/infrastructure/db・cache と cmd/server・cmd/migrate
+#（開発用の cmd/respcompare も含めない）。生成コードは gomagi が外す。
+# PKG に db・cache・cmd/server・cmd/migrate を渡さない（対象になり、コンテナが動く）。./... と空の PKG= も全部が対象になる。
+# 例: make mutate PKG=./internal/usecase/score/...
+# 例: make mutate-diff BASE=origin/main
+GOMAGI_VERSION := v0.11.1
+GOMAGI_FLAGS := --include-mutators remove-calls,zero-returns,force-conditions --cache-mutants
+PKG ?= ./internal/domain/... ./internal/usecase/... ./internal/interface/... ./internal/infrastructure/external/... ./internal/infrastructure/email/... ./pkg/... ./config/...
+BASE ?= origin/main
+mutate:
+	go run github.com/nao1215/gomagi/cmd/gomagi@$(GOMAGI_VERSION) run $(GOMAGI_FLAGS) $(PKG)
+
+# --diff は指定した版と作業ツリーを比べるので、分岐点を渡して BASE の先の変更を混ぜない。
+mutate-diff:
+	base=$$(git merge-base $(BASE) HEAD) && go run github.com/nao1215/gomagi/cmd/gomagi@$(GOMAGI_VERSION) run --diff $$base $(GOMAGI_FLAGS) $(PKG)
 
 lint:
 	golangci-lint run
