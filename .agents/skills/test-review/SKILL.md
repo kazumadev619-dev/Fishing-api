@@ -28,20 +28,22 @@ go test -race -count=1 <対象パッケージ>
 |---|---|
 | 境界値・全方向 | 範囲チェックの上下限すべて、境界ちょうど・直外、**ゼロ値（`0` / `""` / `false`）と `nil`（ポインタ未設定）の区別**、片方欠損 |
 | 副作用の「呼ばれないこと」 | バリデーション失敗・上限到達・エラー時に、外部 API 呼び出し・DB 書き込み・不要なログが出ないこと（`mock.AssertNotCalled`、`httptest` の呼び出し回数 0 検証） |
-| 入力の異常形 | 重複クエリパラメータ、空文字、型不正、不正 JSON（必須項目欠損 vs ゼロ値、ADR-014 準拠）、`context.Canceled` |
+| 入力の異常形 | 重複クエリパラメータ、空文字、型不正、不正 JSON（必須項目欠損 vs ゼロ値、FishingConditionsApp の ADR-014 準拠。このリポジトリの `docs/adr/` には無い）、`context.Canceled` |
 | 複合・優先順位 | 上位条件が失敗したときに下位条件やフォールバックへ落ちないこと |
 | PR 本文の主張との突合 | PR 本文に「〜を返す／〜は起きない」と書いた振る舞いがすべてテストで検証されているか |
 
 ### 3. 機械的ミューテーションテスト（`gomagi`）を実行する
 
-変更パッケージ限定で実行し、実装者バイアスを排除する。
+変更箇所に限って実行し、実装者バイアスを排除する。
 
 ```bash
-make mutate PKG=<対象パッケージ>
+make mutate-diff                  # 変えた行だけ（origin/main との分岐点から）
+make mutate PKG=<対象パッケージ>   # パッケージ全体。テストだけを変えたときはこちら（mutate-diff は 0 件になる）
 ```
 
-- `LIVED` / `NOT COVERED` になった変異を、**等価変異（根拠を明記）** と **テストの穴（落とす入力案を 1 つ書く）** に分ける。一律のスコア閾値ではなく、PR 変更箇所の生存変異を全件確認する。
-- 生成コード（`db/generated`、`internal/interface/openapi`）および `testcontainers-go` を起動するパッケージ（`internal/infrastructure/db`、`internal/infrastructure/cache`）は対象外。
+- `LIVED` / `NOT COVERED` になった変異を、**等価変異（根拠を明記）** と **テストの穴（落とす入力案を 1 つ書く）** に分ける。一律のスコア閾値ではなく、PR 変更箇所の生存変異を全件確認し、テストを足すか、残す理由を PR に書く。
+- 生成コードは gomagi が外す。
+- `testcontainers-go` を使う `internal/infrastructure/db`・`cache` と `cmd/server`・`cmd/migrate` は `PKG` に渡さない（指定すると対象になり、コンテナが動く。`./...` と空の `PKG=` も同じ）。`PKG` を省けば外れる。これらは `mutate.py`（#125 で入る）で確かめる。
 
 ### 4. 人間が確認すべき事項を絞り込む
 
