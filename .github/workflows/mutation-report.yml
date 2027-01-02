@@ -40,13 +40,5 @@ jobs:
           go run github.com/nao1215/gomagi/cmd/gomagi@v0.11.1 run \
             --diff "origin/${BASE_REF}" \
             --include-mutators remove-calls,zero-returns,force-conditions \
-            --exclude '_gen\.go$' \
-            --output mutation-report.md \
-            ./internal/domain/... ./internal/usecase/... ./internal/interface/... ./internal/infrastructure/external/...
-
-          if [ -f mutation-report.md ]; then
-            cat mutation-report.md >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "## Mutation Report (gomagi)" >> "$GITHUB_STEP_SUMMARY"
-            echo "変更行に対するミューテーション対象はありませんでした。" >> "$GITHUB_STEP_SUMMARY"
-          fi
+            ./internal/domain/... ./internal/usecase/... ./internal/interface/... \
+            ./internal/infrastructure/external/... ./internal/infrastructure/email/... ./pkg/... ./config/...
