@@ -44,7 +44,7 @@
           {
             "type": "command",
             "command": "bash -c 'ROOT=$(git rev-parse --show-toplevel 2>/dev/null); if [ -z \"$ROOT\" ] || ! cd \"$ROOT\" 2>/dev/null; then exit 0; fi; OUT=$( { go build ./... && go test ./... -short -count=1; } 2>&1); RC=$?; OUT=\"${OUT:0:4000}\"; if [ $RC -ne 0 ]; then jq -nc --arg ctx \"Stop hook: build/test failed (truncated to 4KB):\\n$OUT\" '\\''{hookSpecificOutput:{hookEventName:\"Stop\",additionalContext:$ctx}}'\\''; fi; exit 0'",
-            "timeout": 60
+            "timeout": 180
           }
         ]
       }
